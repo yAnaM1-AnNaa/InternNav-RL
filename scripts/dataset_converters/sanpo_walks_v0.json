@@ -1,0 +1,938 @@
+{
+  "dataset": "SANPO-Real",
+  "version": "v0",
+  "source_root": "gs://gresearch/sanpo_dataset/v0/sanpo-real/",
+  "upstream_splits": {
+    "train": "1692716958479470",
+    "test": "1692716958577159"
+  },
+  "view": "camera_head/left/video_frames",
+  "license": "CC BY 4.0",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "attribution": "Waghmare et al., SANPO: A Scene Understanding Accessibility and Human Navigation Dataset, WACV 2025, Google Research",
+  "project_url": "https://github.com/google-research-datasets/sanpo_dataset",
+  "total_bytes": 153267412,
+  "sessions": [
+    {
+      "id": "2N3D8fo4jJ7GsPFuC89q0QeXO1dEteWS",
+      "split": "train",
+      "environment": [
+        "ENVIRONMENT_TYPE_RURAL"
+      ],
+      "motion": "EGO_MOTION_WALKING",
+      "description_generation": "1692716945173553",
+      "source_frame_count": 468,
+      "frames": [
+        {
+          "frame": 19,
+          "bytes": 3042136,
+          "generation": "1692723067994988",
+          "md5_base64": "qPTk7FOfhXtpv3yP0qyAvQ=="
+        },
+        {
+          "frame": 58,
+          "bytes": 3339466,
+          "generation": "1692723063035351",
+          "md5_base64": "WfkdoWz66vwvetgbkNvxfA=="
+        },
+        {
+          "frame": 97,
+          "bytes": 3130896,
+          "generation": "1692723068495899",
+          "md5_base64": "GpxcFqYun5RZrU6i+ogpiA=="
+        },
+        {
+          "frame": 136,
+          "bytes": 3175644,
+          "generation": "1692723072709856",
+          "md5_base64": "j7ILy2q0FIRZ2p9GBn/80g=="
+        },
+        {
+          "frame": 175,
+          "bytes": 3015196,
+          "generation": "1692723075728821",
+          "md5_base64": "AgtsCfg2IGL60Hues1zMdQ=="
+        },
+        {
+          "frame": 214,
+          "bytes": 2871496,
+          "generation": "1692723085936823",
+          "md5_base64": "Ff3mtZWUVXDDcBkemqx1LA=="
+        },
+        {
+          "frame": 253,
+          "bytes": 2950998,
+          "generation": "1692723076916059",
+          "md5_base64": "fAbP0lySMwGVA8UIbOtocA=="
+        },
+        {
+          "frame": 292,
+          "bytes": 3034813,
+          "generation": "1692723080636413",
+          "md5_base64": "G1B7XfM7trO+6Mbe54Zxrw=="
+        },
+        {
+          "frame": 331,
+          "bytes": 3002649,
+          "generation": "1692723076243782",
+          "md5_base64": "bC1Oke+4N5xEul0FxmU6Ig=="
+        },
+        {
+          "frame": 370,
+          "bytes": 2861066,
+          "generation": "1692723072241969",
+          "md5_base64": "w0P78fL6w2K5m+VFNIroPQ=="
+        },
+        {
+          "frame": 409,
+          "bytes": 3003613,
+          "generation": "1692723076146816",
+          "md5_base64": "8cxhxGmtAdMIPwWDuFIW/w=="
+        },
+        {
+          "frame": 448,
+          "bytes": 3036780,
+          "generation": "1692723076323627",
+          "md5_base64": "8xxFs77jcyMD9B20h8s1Iw=="
+        }
+      ],
+      "camera": {
+        "sensor": "CAMERA_MODEL_ZED_M",
+        "mount": "head",
+        "eye": "left",
+        "model": "rectified_pinhole",
+        "fx": 1390.618,
+        "fy": 1390.618,
+        "cx": 1066.6885,
+        "cy": 600.9546,
+        "distortion": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "v_fov": 48.12906,
+        "h_fov": 76.8938,
+        "d_fov": 84.66137,
+        "image_width": 2208,
+        "image_height": 1242,
+        "fps": 15.0
+      }
+    },
+    {
+      "id": "7PoccorPXoVcJawbvbCZizt4yBHF2SeB",
+      "split": "train",
+      "environment": [
+        "ENVIRONMENT_TYPE_PARK"
+      ],
+      "motion": "EGO_MOTION_WALKING",
+      "description_generation": "1692716946209049",
+      "source_frame_count": 459,
+      "frames": [
+        {
+          "frame": 19,
+          "bytes": 4007092,
+          "generation": "1692725243116744",
+          "md5_base64": "OXIArxSq0w4KzbUschqjwA=="
+        },
+        {
+          "frame": 57,
+          "bytes": 3591566,
+          "generation": "1692725245670586",
+          "md5_base64": "u5laZGImQgOLZePwn03UnQ=="
+        },
+        {
+          "frame": 95,
+          "bytes": 2694749,
+          "generation": "1692725241194996",
+          "md5_base64": "9d0fe8oXLN9+vfYSBbVcQg=="
+        },
+        {
+          "frame": 133,
+          "bytes": 2525727,
+          "generation": "1692725242757845",
+          "md5_base64": "T/I04AyE1noyVj/pHcnieQ=="
+        },
+        {
+          "frame": 172,
+          "bytes": 2596583,
+          "generation": "1692725250555092",
+          "md5_base64": "dckmoKpS5GzAhMeZzg0TIQ=="
+        },
+        {
+          "frame": 210,
+          "bytes": 2413750,
+          "generation": "1692725235380307",
+          "md5_base64": "UuTqOXA3rNPmoDBz0MPmgA=="
+        },
+        {
+          "frame": 248,
+          "bytes": 2507656,
+          "generation": "1692725232937195",
+          "md5_base64": "TrXjnHju3nETxitqTtk9ww=="
+        },
+        {
+          "frame": 286,
+          "bytes": 2326614,
+          "generation": "1692725233240864",
+          "md5_base64": "enUdcYAb6etyq9zRLAsVKw=="
+        },
+        {
+          "frame": 325,
+          "bytes": 2875035,
+          "generation": "1692725251955335",
+          "md5_base64": "6D8D6yW4tLmubT+UC++MuA=="
+        },
+        {
+          "frame": 363,
+          "bytes": 2362497,
+          "generation": "1692725241074832",
+          "md5_base64": "8VTZnMQSVbbrs16uX5leDQ=="
+        },
+        {
+          "frame": 401,
+          "bytes": 2859661,
+          "generation": "1692725238165893",
+          "md5_base64": "cAF5pcrmnjHI2as4Uo00cQ=="
+        },
+        {
+          "frame": 439,
+          "bytes": 3375737,
+          "generation": "1692725251757006",
+          "md5_base64": "3Y4qLd0e+5V3dQMlaV1kDw=="
+        }
+      ],
+      "camera": {
+        "sensor": "CAMERA_MODEL_ZED_M",
+        "mount": "head",
+        "eye": "left",
+        "model": "rectified_pinhole",
+        "fx": 1390.618,
+        "fy": 1390.618,
+        "cx": 1066.6885,
+        "cy": 600.9546,
+        "distortion": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "v_fov": 48.12906,
+        "h_fov": 76.8938,
+        "d_fov": 84.66137,
+        "image_width": 2208,
+        "image_height": 1242,
+        "fps": 15.0
+      }
+    },
+    {
+      "id": "SRHpBZXk_0pKjk6SK23VOhoLZGZfnKFF",
+      "split": "train",
+      "environment": [
+        "ENVIRONMENT_TYPE_SUBURBAN",
+        "ENVIRONMENT_TYPE_ROAD_JUNCTION"
+      ],
+      "motion": "EGO_MOTION_WALKING",
+      "description_generation": "1692716955550211",
+      "source_frame_count": 437,
+      "frames": [
+        {
+          "frame": 18,
+          "bytes": 3408034,
+          "generation": "1692750045231552",
+          "md5_base64": "aVkoneAv57PF8QzWun+zlQ=="
+        },
+        {
+          "frame": 54,
+          "bytes": 3309361,
+          "generation": "1692750029537644",
+          "md5_base64": "TrBej1s39cAOoieqMc90Tw=="
+        },
+        {
+          "frame": 91,
+          "bytes": 3498591,
+          "generation": "1692750034014371",
+          "md5_base64": "Ztx0Ku+4/PIT/71enJqYaQ=="
+        },
+        {
+          "frame": 127,
+          "bytes": 3653697,
+          "generation": "1692750094393616",
+          "md5_base64": "U0Es4f2hvSZOtTkgectf2g=="
+        },
+        {
+          "frame": 163,
+          "bytes": 3554381,
+          "generation": "1692750041792445",
+          "md5_base64": "hmUZMYs7cM30TABpEuQgFQ=="
+        },
+        {
+          "frame": 200,
+          "bytes": 3470133,
+          "generation": "1692750103695067",
+          "md5_base64": "zM860LTwUpxVvA2KuvhRWA=="
+        },
+        {
+          "frame": 236,
+          "bytes": 3450576,
+          "generation": "1692750045055017",
+          "md5_base64": "KRWdVjMBUE2P1rHAzEnPHA=="
+        },
+        {
+          "frame": 273,
+          "bytes": 3690752,
+          "generation": "1692750061517361",
+          "md5_base64": "4D7XsUoBO75tXaHXQnkj0A=="
+        },
+        {
+          "frame": 309,
+          "bytes": 3917126,
+          "generation": "1692750070354062",
+          "md5_base64": "T/rKWhRB5me+e3BL9FaE+g=="
+        },
+        {
+          "frame": 345,
+          "bytes": 3767968,
+          "generation": "1692750071452003",
+          "md5_base64": "5lYXopPPs28OGIKo/nYdeg=="
+        },
+        {
+          "frame": 382,
+          "bytes": 3895261,
+          "generation": "1692750049420287",
+          "md5_base64": "4xLRI58Af0favZpYqm/kUQ=="
+        },
+        {
+          "frame": 418,
+          "bytes": 3892262,
+          "generation": "1692750062785757",
+          "md5_base64": "2AMQpH247RzxqzxELB2IZg=="
+        }
+      ],
+      "camera": {
+        "sensor": "CAMERA_MODEL_ZED_M",
+        "mount": "head",
+        "eye": "left",
+        "model": "rectified_pinhole",
+        "fx": 1376.4702,
+        "fy": 1376.4702,
+        "cx": 1095.2203,
+        "cy": 642.1603,
+        "distortion": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "v_fov": 48.566845,
+        "h_fov": 77.4651,
+        "d_fov": 85.24501,
+        "image_width": 2208,
+        "image_height": 1242,
+        "fps": 15.0
+      }
+    },
+    {
+      "id": "GxMb4zhAvoM5jbF54kfcs8wxTL4fqNnT",
+      "split": "test",
+      "environment": [
+        "ENVIRONMENT_TYPE_URBAN",
+        "ENVIRONMENT_TYPE_ROAD_JUNCTION"
+      ],
+      "motion": "EGO_MOTION_WALKING",
+      "description_generation": "1692716958371381",
+      "source_frame_count": 800,
+      "frames": [
+        {
+          "frame": 33,
+          "bytes": 3584151,
+          "generation": "1692768115481073",
+          "md5_base64": "UWEVo4Pfy6T8ucfsSYwrzg=="
+        },
+        {
+          "frame": 100,
+          "bytes": 3479503,
+          "generation": "1692768104767988",
+          "md5_base64": "E3VCDVVv8GlArBmywLjzKg=="
+        },
+        {
+          "frame": 166,
+          "bytes": 3386630,
+          "generation": "1692768102801825",
+          "md5_base64": "XsipXNBTDdRHFoFqM2HMsQ=="
+        },
+        {
+          "frame": 233,
+          "bytes": 3440023,
+          "generation": "1692768108628843",
+          "md5_base64": "uQucHhCmw5BOkd/YIk3s3Q=="
+        },
+        {
+          "frame": 300,
+          "bytes": 3635993,
+          "generation": "1692768117804034",
+          "md5_base64": "LBpx828ixa+RitGmY+EVdA=="
+        },
+        {
+          "frame": 366,
+          "bytes": 3401515,
+          "generation": "1692768120056674",
+          "md5_base64": "0wQ8piB5hK6o0XIx0cLFmw=="
+        },
+        {
+          "frame": 433,
+          "bytes": 3453426,
+          "generation": "1692768120058220",
+          "md5_base64": "NxwROOkl3tq/lQBFtn7j1Q=="
+        },
+        {
+          "frame": 500,
+          "bytes": 2922381,
+          "generation": "1692768122630779",
+          "md5_base64": "PhX84HkhO+6ilZBxr/C4ng=="
+        },
+        {
+          "frame": 566,
+          "bytes": 2756082,
+          "generation": "1692768117562730",
+          "md5_base64": "+cHRxnu7naemr9XuohrDsA=="
+        },
+        {
+          "frame": 633,
+          "bytes": 2919685,
+          "generation": "1692768117775205",
+          "md5_base64": "RSDzbk2VFBRpkNRZSowONA=="
+        },
+        {
+          "frame": 700,
+          "bytes": 2890101,
+          "generation": "1692768123549661",
+          "md5_base64": "0yS+ZNJuXgQ7szL/BKscOw=="
+        },
+        {
+          "frame": 766,
+          "bytes": 3288360,
+          "generation": "1692768133189513",
+          "md5_base64": "dpFTJrLg3trp3qqJv+aB2g=="
+        }
+      ],
+      "camera": {
+        "sensor": "CAMERA_MODEL_ZED_M",
+        "mount": "head",
+        "eye": "left",
+        "model": "rectified_pinhole",
+        "fx": 1368.2034,
+        "fy": 1368.2034,
+        "cx": 1094.4299,
+        "cy": 622.2082,
+        "distortion": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "v_fov": 48.826126,
+        "h_fov": 77.802246,
+        "d_fov": 85.58906,
+        "image_width": 2208,
+        "image_height": 1242,
+        "fps": 15.0
+      }
+    }
+  ],
+  "additional_sessions": [
+    {
+      "id": "rjYpw8awPfgy-JURa4FppspZoYloY-CH",
+      "split": "train",
+      "environment": [
+        "ENVIRONMENT_TYPE_URBAN",
+        "ENVIRONMENT_TYPE_ROAD_JUNCTION"
+      ],
+      "motion": "EGO_MOTION_WALKING",
+      "description_generation": "1692716959044784",
+      "source_frame_count": 384,
+      "camera": {
+        "sensor": "CAMERA_MODEL_ZED_M",
+        "mount": "head",
+        "eye": "left",
+        "model": "rectified_pinhole",
+        "fx": 1376.4702,
+        "fy": 1376.4702,
+        "cx": 1095.2203,
+        "cy": 642.1603,
+        "distortion": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "v_fov": 48.566845,
+        "h_fov": 77.4651,
+        "d_fov": 85.24501,
+        "image_width": 2208,
+        "image_height": 1242,
+        "fps": 15.0
+      },
+      "frames": [
+        {
+          "frame": 16,
+          "bytes": 3762017,
+          "generation": "1692777406809645",
+          "md5_base64": "VsN9bfqSVOrd+6IftOFEVA=="
+        },
+        {
+          "frame": 48,
+          "bytes": 3950097,
+          "generation": "1692777442469715",
+          "md5_base64": "vHiEeV9K6ZP28fP6bKo7AA=="
+        },
+        {
+          "frame": 80,
+          "bytes": 3877928,
+          "generation": "1692777403970923",
+          "md5_base64": "QML/K+UjTdxEX3RvBv7mnQ=="
+        },
+        {
+          "frame": 112,
+          "bytes": 3651312,
+          "generation": "1692777427026974",
+          "md5_base64": "xGjhFFYTejLQG4wimi94xw=="
+        },
+        {
+          "frame": 144,
+          "bytes": 3543242,
+          "generation": "1692777408046823",
+          "md5_base64": "y7x74Gv3dx7xed76wmstrw=="
+        },
+        {
+          "frame": 176,
+          "bytes": 3820557,
+          "generation": "1692777420792211",
+          "md5_base64": "vuBeTFvRU6kIbF1z5tBr2w=="
+        },
+        {
+          "frame": 208,
+          "bytes": 3725886,
+          "generation": "1692777450015157",
+          "md5_base64": "Si3DuPRHugR8cDwZZ0JBZw=="
+        },
+        {
+          "frame": 240,
+          "bytes": 3588194,
+          "generation": "1692777442334438",
+          "md5_base64": "NZIfPFu6dEW9jgNJG3fyWA=="
+        },
+        {
+          "frame": 272,
+          "bytes": 3713694,
+          "generation": "1692777407581133",
+          "md5_base64": "7Lq3NcBtl6GK30j+EzN4Bw=="
+        },
+        {
+          "frame": 304,
+          "bytes": 4189635,
+          "generation": "1692777408111346",
+          "md5_base64": "odFFH/42rba/f1SGx2hEnw=="
+        },
+        {
+          "frame": 336,
+          "bytes": 3697462,
+          "generation": "1692777411220754",
+          "md5_base64": "eviAxrmZ7492Hp8G4m+fdA=="
+        },
+        {
+          "frame": 368,
+          "bytes": 3934380,
+          "generation": "1692777450032027",
+          "md5_base64": "HjYichL4Lf757QtNhBu+QA=="
+        }
+      ]
+    },
+    {
+      "id": "7YTgDkbGXoblYLN1IHcUMGFO2Sa5lyo_",
+      "split": "train",
+      "environment": [
+        "ENVIRONMENT_TYPE_SUBURBAN",
+        "ENVIRONMENT_TYPE_OPEN_TERRAIN"
+      ],
+      "motion": "EGO_MOTION_WALKING",
+      "description_generation": "1692716928876562",
+      "source_frame_count": 367,
+      "camera": {
+        "sensor": "CAMERA_MODEL_ZED_M",
+        "mount": "head",
+        "eye": "left",
+        "model": "rectified_pinhole",
+        "fx": 1376.4702,
+        "fy": 1376.4702,
+        "cx": 1095.2203,
+        "cy": 642.1603,
+        "distortion": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "v_fov": 48.566845,
+        "h_fov": 77.4651,
+        "d_fov": 85.24501,
+        "image_width": 2208,
+        "image_height": 1242,
+        "fps": 15.0
+      },
+      "frames": [
+        {
+          "frame": 15,
+          "bytes": 3801489,
+          "generation": "1692717782847203",
+          "md5_base64": "6nyfuqOi1WceNtLJ9zZ9/w=="
+        },
+        {
+          "frame": 45,
+          "bytes": 3665391,
+          "generation": "1692717790767809",
+          "md5_base64": "Zf8jpfIDcuD9Wl/1PJlHbg=="
+        },
+        {
+          "frame": 76,
+          "bytes": 3699310,
+          "generation": "1692717774447661",
+          "md5_base64": "Bt44lNIEpiYhn9Lgo20oVA=="
+        },
+        {
+          "frame": 107,
+          "bytes": 3754809,
+          "generation": "1692717769580314",
+          "md5_base64": "vhlI4S0BRVERDjylWQSy9w=="
+        },
+        {
+          "frame": 137,
+          "bytes": 3805571,
+          "generation": "1692717770490714",
+          "md5_base64": "JxOJnzL0r+9GGdBjEKzjHg=="
+        },
+        {
+          "frame": 168,
+          "bytes": 3838412,
+          "generation": "1692717790535652",
+          "md5_base64": "+H3Sg5MNMw+iDFwyPc51bg=="
+        },
+        {
+          "frame": 198,
+          "bytes": 3798738,
+          "generation": "1692717795441692",
+          "md5_base64": "mfxUq9/sNG6kUJMXbWPvqQ=="
+        },
+        {
+          "frame": 229,
+          "bytes": 3629613,
+          "generation": "1692717780804372",
+          "md5_base64": "K1/uDOe7+QiFk6bBQvoruQ=="
+        },
+        {
+          "frame": 259,
+          "bytes": 3516939,
+          "generation": "1692717788852556",
+          "md5_base64": "ClfjncXxpPDyXnGkLnLqAw=="
+        },
+        {
+          "frame": 290,
+          "bytes": 3514197,
+          "generation": "1692717811896431",
+          "md5_base64": "c6gIXo8nsZ7Flk1RMv+JDw=="
+        },
+        {
+          "frame": 321,
+          "bytes": 3606142,
+          "generation": "1692717829563241",
+          "md5_base64": "RZlLn/LEnlviGQEwj++DTQ=="
+        },
+        {
+          "frame": 351,
+          "bytes": 3583970,
+          "generation": "1692717773028013",
+          "md5_base64": "frM9Cjbnnm/4zDGsYtZgYw=="
+        }
+      ]
+    },
+    {
+      "id": "yQ5Ij3w49RMUxxIai6ZVsvPHssZJ13FO",
+      "split": "train",
+      "environment": [
+        "ENVIRONMENT_TYPE_URBAN",
+        "ENVIRONMENT_TYPE_PARK"
+      ],
+      "motion": "EGO_MOTION_WALKING",
+      "description_generation": "1692716958120592",
+      "source_frame_count": 656,
+      "camera": {
+        "sensor": "CAMERA_MODEL_ZED_M",
+        "mount": "head",
+        "eye": "left",
+        "model": "rectified_pinhole",
+        "fx": 1367.8942,
+        "fy": 1367.8942,
+        "cx": 1094.4303,
+        "cy": 622.2075,
+        "distortion": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "v_fov": 48.835876,
+        "h_fov": 77.8149,
+        "d_fov": 85.601974,
+        "image_width": 2208,
+        "image_height": 1242,
+        "fps": 15.0
+      },
+      "frames": [
+        {
+          "frame": 27,
+          "bytes": 4805836,
+          "generation": "1692765562426830",
+          "md5_base64": "oKtci9jBs/LVPgI9VOJRRQ=="
+        },
+        {
+          "frame": 82,
+          "bytes": 4377428,
+          "generation": "1692765582146351",
+          "md5_base64": "3EttgVOS1cSo9ZVN9eatcA=="
+        },
+        {
+          "frame": 136,
+          "bytes": 4307361,
+          "generation": "1692765570046849",
+          "md5_base64": "V7O3yK4y45Ct5ZcrMNhQhg=="
+        },
+        {
+          "frame": 191,
+          "bytes": 4325284,
+          "generation": "1692765585921470",
+          "md5_base64": "MfE7BDnhPeKT4DTT9TijcA=="
+        },
+        {
+          "frame": 246,
+          "bytes": 4540318,
+          "generation": "1692765561584711",
+          "md5_base64": "wLdY0QerZYBMVpVxbVz3VA=="
+        },
+        {
+          "frame": 300,
+          "bytes": 4575783,
+          "generation": "1692765584400512",
+          "md5_base64": "kBs8alb0HCFZ+hEoFD8gvA=="
+        },
+        {
+          "frame": 355,
+          "bytes": 4148248,
+          "generation": "1692765596269150",
+          "md5_base64": "thugfXwi+MaT8L896fDanA=="
+        },
+        {
+          "frame": 410,
+          "bytes": 3948398,
+          "generation": "1692765593427207",
+          "md5_base64": "BbbjPvla1l1z595aG73nGw=="
+        },
+        {
+          "frame": 464,
+          "bytes": 3776794,
+          "generation": "1692765585288665",
+          "md5_base64": "hiTW9P7GIRcTrNL3iOjE0w=="
+        },
+        {
+          "frame": 519,
+          "bytes": 4036445,
+          "generation": "1692765573431818",
+          "md5_base64": "K5PRyDLw40t1sdZu+KHcCg=="
+        },
+        {
+          "frame": 574,
+          "bytes": 4318517,
+          "generation": "1692765592763567",
+          "md5_base64": "F0YG+rVu4GQvMxyf81dvOQ=="
+        },
+        {
+          "frame": 628,
+          "bytes": 3954646,
+          "generation": "1692765592951682",
+          "md5_base64": "TniMvItVY1ByjM5QOAhd1A=="
+        }
+      ]
+    },
+    {
+      "id": "5LlqRK-hWoDLSW5MmoLjKj6uQtZMKjb9",
+      "split": "test",
+      "environment": [
+        "ENVIRONMENT_TYPE_URBAN",
+        "ENVIRONMENT_TYPE_ROAD_JUNCTION"
+      ],
+      "motion": "EGO_MOTION_WALKING",
+      "description_generation": "1692716943243682",
+      "source_frame_count": 507,
+      "camera": {
+        "sensor": "CAMERA_MODEL_ZED_M",
+        "mount": "head",
+        "eye": "left",
+        "model": "rectified_pinhole",
+        "fx": 1376.4702,
+        "fy": 1376.4702,
+        "cx": 1095.2203,
+        "cy": 642.1603,
+        "distortion": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "v_fov": 48.566845,
+        "h_fov": 77.4651,
+        "d_fov": 85.24501,
+        "image_width": 2208,
+        "image_height": 1242,
+        "fps": 15.0
+      },
+      "frames": [
+        {
+          "frame": 21,
+          "bytes": 3597123,
+          "generation": "1692720869989623",
+          "md5_base64": "kxzWru8tQae5Tx4NsdcvMA=="
+        },
+        {
+          "frame": 63,
+          "bytes": 3673149,
+          "generation": "1692720860931788",
+          "md5_base64": "ja3lnag6o0nWU0kK44F18Q=="
+        },
+        {
+          "frame": 105,
+          "bytes": 3237524,
+          "generation": "1692720846124014",
+          "md5_base64": "qpDMT1Kje3I64OQmaP8KIA=="
+        },
+        {
+          "frame": 147,
+          "bytes": 3168711,
+          "generation": "1692720870654656",
+          "md5_base64": "DhlyuP4v42EQ54DgxJNoow=="
+        },
+        {
+          "frame": 190,
+          "bytes": 3117074,
+          "generation": "1692720861617385",
+          "md5_base64": "vOXFRYXlQhNcJsUKmPwvUw=="
+        },
+        {
+          "frame": 232,
+          "bytes": 3043478,
+          "generation": "1692720865458146",
+          "md5_base64": "EFqqYADzZBN2ao200+qf6g=="
+        },
+        {
+          "frame": 274,
+          "bytes": 2975699,
+          "generation": "1692720852252134",
+          "md5_base64": "NJ7Cl2hBTeV07hOIt+Jq2A=="
+        },
+        {
+          "frame": 316,
+          "bytes": 3124688,
+          "generation": "1692720865748888",
+          "md5_base64": "TCgAwSXGd/dKx7oUzHU4kA=="
+        },
+        {
+          "frame": 359,
+          "bytes": 2966708,
+          "generation": "1692720855578801",
+          "md5_base64": "sVjHeVnRXe3ERSDST8kqgA=="
+        },
+        {
+          "frame": 401,
+          "bytes": 2952421,
+          "generation": "1692720872819637",
+          "md5_base64": "Y+V5q2mqmEsAsN0wjWTSOA=="
+        },
+        {
+          "frame": 443,
+          "bytes": 2966544,
+          "generation": "1692720864745507",
+          "md5_base64": "C7/WW2ZaFBrQd+bfh8sE0w=="
+        },
+        {
+          "frame": 485,
+          "bytes": 3056738,
+          "generation": "1692720879078624",
+          "md5_base64": "YIZ7v8Ld87WE6U/xo4qdMw=="
+        }
+      ]
+    }
+  ],
+  "expanded_total_bytes": 331931312
+}
