@@ -1,7 +1,9 @@
 name: DualVLN memory CPU tests
 on:
+  pull_request:
+    branches: [multi-step-instructions]
   push:
-    branches: [multi-step-instructions, feature/multistep-visual-memory]
+    branches: [multi-step-instructions]
     paths:
       - 'internnav/**'
       - 'tests/unit_test/**'
