@@ -3,7 +3,7 @@ assets/realworld_sample_data
 __pycache__/
 *.py[cod]
 *$py.class
-
+*/gpuhome/*
 # C extensions
 *.so
 
