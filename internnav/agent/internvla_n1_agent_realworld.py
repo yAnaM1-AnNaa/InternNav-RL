@@ -145,14 +145,20 @@ class InternVLAN1AsyncAgent:
         angular_vel = np.clip(angular_vel, -0.5, 0.5)
         return linear_vel, angular_vel
 
-    def _infer_plan(self, rgb, depth, pose, instruction, intrinsic, look_down):
-        # Separate CUDA streams allow the independent S1/S2 paths to overlap.
-        stream = torch.cuda.Stream(device=self.device) if self.device.type == 'cuda' else None
-        if stream is not None:
-            stream.wait_stream(torch.cuda.default_stream(self.device))
+    def _infer_plan(self, rgb, depth, pose, instruction, intrinsic, look_down, prepared=None):
+        # Separate CUDA stream allows the independent S1/S2 paths to overlap.
+        stream = getattr(self, '_s2_stream', None)
+        if stream is None and self.device.type == 'cuda':
+            stream = torch.cuda.Stream(device=self.device)
+            self._s2_stream = stream
         with torch.cuda.stream(stream) if stream is not None else nullcontext():
             try:
-                action, latent, pixel = self.step_s2(rgb, depth, pose, instruction, intrinsic, look_down)
+                if prepared is not None:
+                    action, latent, pixel = self.step_s2(
+                        rgb, depth, pose, instruction, intrinsic, look_down, prepared=prepared
+                    )
+                else:
+                    action, latent, pixel = self.step_s2(rgb, depth, pose, instruction, intrinsic, look_down)
             finally:
                 if stream is not None:
                     stream.synchronize()
@@ -170,10 +176,40 @@ class InternVLAN1AsyncAgent:
             return self._step(rgb, depth, pose, instruction, intrinsic, look_down)
 
     def _step(self, rgb, depth, pose, instruction, intrinsic, look_down):
+        if look_down:
+            # Wait for any prior S2 turn so look_down builds on the latest conversation/output.
+            self._planner.wait_idle()
+
+        # Cold start at the beginning of each task step (after __init__ or reset):
+        # trigger the initial S2 inference in the background and hold still until
+        # the first latent (or STOP/error) is ready, without polling duplicate frames
+        # into rgb_list or advancing the step gap counter.
+        if not look_down and not self._planner.has_result:
+            if self._planner.can_submit:
+                self._observation_idx += 1
+                with self._history_lock:
+                    prepared = self._prepare_s2_inputs(rgb, depth, pose, instruction, intrinsic, look_down)
+                submitted = self._planner.submit(
+                    self._infer_plan,
+                    rgb.copy(),
+                    depth.copy(),
+                    copy.deepcopy(pose),
+                    instruction,
+                    copy.deepcopy(intrinsic),
+                    look_down,
+                    prepared,
+                )
+                if submitted:
+                    self.last_s2_idx = self._observation_idx
+            return S2Output(output_action=[-1])
+
         self._observation_idx += 1
         due = self._observation_idx - self.last_s2_idx > self.PLAN_STEP_GAP
-        submitted = False
-        if due or look_down:
+        if (due or look_down) and self._planner.can_submit:
+            # Record observation history synchronously before submitting so later
+            # step_no_infer calls cannot overtake this frame in rgb_list.
+            with self._history_lock:
+                prepared = self._prepare_s2_inputs(rgb, depth, pose, instruction, intrinsic, look_down)
             submitted = self._planner.submit(
                 self._infer_plan,
                 rgb.copy(),
@@ -182,14 +218,15 @@ class InternVLAN1AsyncAgent:
                 instruction,
                 copy.deepcopy(intrinsic),
                 look_down,
+                prepared,
             )
             if submitted:
                 self.last_s2_idx = self._observation_idx
-        if not submitted:
+        elif not look_down:
             self.step_no_infer(rgb, depth, pose)
 
         try:
-            generation, plan = self._planner.take()
+            generation, plan = self._planner.take(wait_idle=look_down)
         except RuntimeError:
             self.last_s2_idx = float('-inf')
             raise
@@ -272,12 +309,17 @@ class InternVLAN1AsyncAgent:
 
         text = self.processor.apply_chat_template(self.conversation_history, tokenize=False, add_generation_prompt=True)
 
-        inputs = self.processor(text=[text], images=self.input_images, return_tensors="pt").to(self.device)
+        inputs = self.processor(text=[text], images=self.input_images, return_tensors="pt")
         return inputs, self.episode_idx
 
-    def step_s2(self, rgb, depth, pose, instruction, intrinsic, look_down=False):
-        with self._history_lock:
-            inputs, inference_idx = self._prepare_s2_inputs(rgb, depth, pose, instruction, intrinsic, look_down)
+    def step_s2(self, rgb, depth, pose, instruction, intrinsic, look_down=False, *, prepared=None):
+        if prepared is None:
+            with self._history_lock:
+                inputs, inference_idx = self._prepare_s2_inputs(rgb, depth, pose, instruction, intrinsic, look_down)
+        else:
+            inputs, inference_idx = prepared
+        if hasattr(inputs, 'to'):
+            inputs = inputs.to(self.device)
         t0 = time.time()
         with torch.no_grad():
             outputs, self.memory_latents = self.model.generate_with_latents(

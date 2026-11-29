@@ -46,6 +46,9 @@ def create_app(agent, task):
         depth = np.asarray(Image.open(request.files['depth'].stream).convert('I'), dtype=np.float32) / 10000.0
         inputs = (image, depth, CAMERA_POSE, task.instruction(), CAMERA_INTRINSIC)
         result = agent.step(*inputs)
+        if result.output_action == [-1]:
+            # Cold start: hold the robot stationary until this step's first S2 plan is ready.
+            return jsonify(discrete_action=[0], cold_start=True)
         if result.output_action == [0]:
             # This STOP belongs to the instruction evaluated after any timeout transition.
             task.advance(time.monotonic())
@@ -73,14 +76,20 @@ def main():
     parser.add_argument('--num_history', type=int, default=8)
     parser.add_argument('--plan_step_gap', type=int, default=4)
     parser.add_argument('--port', type=int, default=5801)
-    parser.add_argument('--instruction_file', type=Path, default='/root/rivermind-data/InternNav-RL/scripts/realworld/instructions.yaml')
-    parser.add_argument('--task_name', help='Task in the YAML; defaults to the first one', default='find the trash bin')
+    data_root = os.environ.get('DATA_ROOT')
+    default_instruction_file = (
+        Path(data_root) / 'InternNav-RL/scripts/realworld/instructions.yaml'
+        if data_root
+        else Path(__file__).resolve().parent / 'instructions.yaml'
+    )
+    parser.add_argument('--instruction_file', type=Path, default=default_instruction_file)
+    parser.add_argument('--task_name', default=None, help='Task in the YAML; defaults to the first one')
     args = parser.parse_args()
 
     tasks = yaml.safe_load(args.instruction_file.read_text(encoding='utf-8'))
-    name = args.task_name or next(iter(tasks))
     if not tasks:
         parser.error(f'no tasks in {args.instruction_file}')
+    name = args.task_name or next(iter(tasks))
     if name not in tasks:
         parser.error(f'unknown task {name!r}; choose from: {", ".join(tasks)}')
 

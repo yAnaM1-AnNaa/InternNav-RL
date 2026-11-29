@@ -3,19 +3,11 @@ import sys
 sys.path.append('.')
 sys.path.append('./third_party/diffusion-policy')
 
-# Bootstrap the Isaac Sim / Omniverse Kit kernel first, so that `carb`/`omni`
-# are importable when InternUtopia's import_extensions() runs below. In the
-# official NGC container this is done by `source python.env.init`; the pip
-# install needs an explicit import. Requires OMNI_KIT_ACCEPT_EULA=YES.
-import isaacsim  # noqa: F401
-
 import argparse
 import importlib.util
 from pathlib import Path
 
 import yaml
-
-from internnav.evaluator import Evaluator
 
 
 def parse_args():
@@ -51,6 +43,8 @@ def main():
         if not tasks:
             raise ValueError(f'No tasks in {instruction_file}')
         if args.task_name is not None:
+            if args.task_name not in tasks:
+                raise ValueError(f'Unknown task {args.task_name!r}; available: {", ".join(tasks)}')
             tasks = {args.task_name: tasks[args.task_name]}
         evaluator_cfg.dataset.dataset_settings['instruction_tasks'] = tasks
     elif args.task_name is not None:
@@ -58,9 +52,19 @@ def main():
 
     # fill in evaluator default config
     if evaluator_cfg.eval_type == 'vln_distributed':
+        # Bootstrap the Isaac Sim / Omniverse Kit kernel first, so that `carb`/`omni`
+        # are importable when InternUtopia's import_extensions() runs below. In the
+        # official NGC container this is done by `source python.env.init`; the pip
+        # install needs an explicit import. Requires OMNI_KIT_ACCEPT_EULA=YES.
+        try:
+            import isaacsim  # noqa: F401
+        except ImportError:
+            pass
         from internnav.configs.evaluator.vln_default_config import get_config
 
         evaluator_cfg = get_config(evaluator_cfg)
+
+    from internnav.evaluator import Evaluator
 
     # create evaluator based on sim backend and run eval
     evaluator = Evaluator.init(evaluator_cfg)

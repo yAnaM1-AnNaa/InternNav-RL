@@ -63,7 +63,7 @@ class VLNEvalTask(BaseTask):
         self.down_disk_light_position.Set(Gf.Vec3f(*self.env_offset))
 
     def fix_scene_textures(self):
-        if self.config.scene_texture_root is None:
+        if not self.config.scene_texture_root or not os.path.isdir(self.config.scene_texture_root):
             return
         from pxr import Sdf, Usd, UsdShade
 
@@ -76,8 +76,9 @@ class VLNEvalTask(BaseTask):
                 continue
             tex_path = tex_input.Get().path
             if '/scans/' in tex_path:
-                tex_path = os.path.join(self.config.scene_texture_root, tex_path.split('/scans/', 1)[1])
-                tex_input.Set(Sdf.AssetPath(tex_path))
+                remapped = os.path.join(self.config.scene_texture_root, tex_path.split('/scans/', 1)[1])
+                if os.path.exists(remapped):
+                    tex_input.Set(Sdf.AssetPath(remapped))
 
     def reset_light_position(self, position):
         from pxr import Gf

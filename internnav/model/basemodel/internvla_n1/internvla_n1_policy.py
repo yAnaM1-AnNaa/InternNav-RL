@@ -168,13 +168,21 @@ class InternVLAN1Net(PreTrainedModel):
 
         text = self.processor.apply_chat_template(self.conversation_history, tokenize=False, add_generation_prompt=True)
 
-        inputs = self.processor(text=[text], images=self.input_images, return_tensors="pt").to(self.device)
+        inputs = self.processor(text=[text], images=self.input_images, return_tensors="pt")
 
-        return inputs
+        return inputs, self.episode_idx
 
-    def s2_step(self, rgb, depth, pose, instruction, intrinsic, look_down=False):
+    def prepare_s2_inputs(self, rgb, depth, pose, instruction, intrinsic, look_down=False):
         with self._history_lock:
-            inputs = self._prepare_s2_inputs(rgb, depth, pose, instruction, intrinsic, look_down)
+            return self._prepare_s2_inputs(rgb, depth, pose, instruction, intrinsic, look_down)
+
+    def s2_step(self, rgb, depth, pose, instruction, intrinsic, look_down=False, *, prepared=None):
+        if prepared is None:
+            inputs, inference_idx = self.prepare_s2_inputs(rgb, depth, pose, instruction, intrinsic, look_down)
+        else:
+            inputs, inference_idx = prepared
+        if hasattr(inputs, 'to'):
+            inputs = inputs.to(self.device)
 
         # 3. Model inference
         with torch.no_grad():
@@ -188,7 +196,7 @@ class InternVLAN1Net(PreTrainedModel):
         self.llm_output = self.processor.tokenizer.decode(
             output_ids[0][inputs.input_ids.shape[1] :], skip_special_tokens=True
         )
-        print(f"============ output {self.episode_idx}  {self.llm_output}")
+        print(f"============ output {inference_idx}  {self.llm_output}")
         output = S2Output()
 
         if re.fullmatch(r'\s*STOP[.!。！]?\s*', self.llm_output, flags=re.IGNORECASE):

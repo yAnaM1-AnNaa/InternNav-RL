@@ -23,6 +23,25 @@ class LatestLatentPlanner:
         with self._condition:
             return self._busy
 
+    @property
+    def can_submit(self):
+        with self._condition:
+            return not self._busy and not self._stopped and self._error is None
+
+    @property
+    def has_result(self):
+        with self._condition:
+            return (
+                self._stopped
+                or self._error is not None
+                or self._pending is not None
+                or self._active is not None
+            )
+
+    def wait_idle(self):
+        with self._condition:
+            self._condition.wait_for(lambda: not self._busy)
+
     def submit(self, infer, *args):
         with self._condition:
             if self._busy or self._stopped or self._error is not None:
@@ -68,15 +87,18 @@ class LatestLatentPlanner:
                 self._pending = plan
             self._condition.notify_all()
 
-    def take(self):
-        """Wait only for the first plan; otherwise consume latest or reuse active."""
+    def take(self, *, wait_idle=False):
+        """Wait for the first plan, or for an in-flight worker when wait_idle is True."""
         with self._condition:
             self._condition.wait_for(
                 lambda: (
-                    self._stopped
-                    or self._error is not None
-                    or self._pending is not None
-                    or self._active is not None
+                    (not wait_idle or not self._busy)
+                    and (
+                        self._stopped
+                        or self._error is not None
+                        or self._pending is not None
+                        or self._active is not None
+                    )
                 )
             )
             if self._error is not None:
@@ -101,5 +123,6 @@ class LatestLatentPlanner:
             self._stopped = False
             self._error = None
             worker = self._worker
+            self._condition.notify_all()
         if worker is not None:
             worker.join()

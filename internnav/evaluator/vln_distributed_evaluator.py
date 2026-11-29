@@ -166,7 +166,8 @@ class VLNDistributedEvaluator(DistributedEvaluator):
                 task.index = len(task.steps)
             elif task.step_deadline is not None and now >= task.step_deadline:
                 task.advance(now)
-                reset_indices.append(env_id)
+                if not task.completed:
+                    reset_indices.append(env_id)
             completed_tasks[env_id] = task.completed
             if not task.completed:
                 obs[env_id]['instruction'] = task.instruction()
@@ -372,7 +373,7 @@ class VLNDistributedEvaluator(DistributedEvaluator):
                     if info is None or 'rgb' not in ob or ob['fail_reason']:
                         continue
                     task = self.instruction_tasks[env_id]
-                    if task is not None and not task.completed:
+                    if self.runner_status[env_id] == runner_status_code.NORMAL and task is not None and not task.completed:
                         ob['instruction'] = task.instruction()
                     self.visualize_util.save_observation(
                         trajectory_id=self.now_path_key(info), obs=ob, action=act[self.robot_name]
