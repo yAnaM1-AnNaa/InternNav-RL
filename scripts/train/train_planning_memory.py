@@ -20,6 +20,7 @@ def teacher_step(model, inputs, target_ids, prefix):
     end = prompt_ids.shape[1]
     ids = torch.cat((prompt_ids, target_ids), dim=1)
     states = []
+
     def capture(module, args, output):
         states.append(output[0][:, end - model.get_n_query():end].detach().clone())
 
@@ -122,7 +123,7 @@ def main():
                     updates += 1
         if not count:
             raise ValueError('No supervised memory reads: provide episodes with at least two planning calls')
-        print(f'epoch={epoch + 1} memory_reads={count} mean_token_loss={total_loss / count:.5f}')
+        print(f'epoch={epoch + 1} memory_reads={count} mean_step_loss={total_loss / count:.5f}')
     if not path_reads:
         raise ValueError('No valid odometry segments to supervise the path compressor')
     args.output.parent.mkdir(parents=True, exist_ok=True)

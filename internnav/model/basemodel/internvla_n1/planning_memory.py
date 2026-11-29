@@ -93,9 +93,14 @@ class PlanningMemory:
 
     def prepare(self, index):
         with self._lock:
-            poses = [pose for i, pose in self._observations if i <= index]
-            if not poses or not any(i == index for i, _ in self._observations) or index == self._last_plan:
+            segment = []
+            for observation in self._observations:
+                if observation[0] > index:
+                    break
+                segment.append(observation)
+            if not segment or segment[-1][0] != index or index == self._last_plan:
                 raise ValueError('Planning requires a new captured observation')
+        poses = [pose for _, pose in segment]
         path = None
         if self._last_plan is not None and len(poses) >= 2 and all(p is not None for p in poses):
             path = self.adapter.compact_path(poses)

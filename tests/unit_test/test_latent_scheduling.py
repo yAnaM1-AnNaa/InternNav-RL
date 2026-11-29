@@ -333,14 +333,25 @@ class SimulationInstructionTests(unittest.TestCase):
 
 class HttpInstructionTests(unittest.TestCase):
     @staticmethod
-    def post(client, reset=False):
+    def post(client, reset=False, **metadata):
         image, depth = io.BytesIO(), io.BytesIO()
         Image.fromarray(np.zeros((4, 4, 3), dtype=np.uint8)).save(image, format='PNG')
         Image.fromarray(np.zeros((4, 4), dtype=np.uint16)).save(depth, format='PNG')
         image.seek(0)
         depth.seek(0)
         return client.post('/eval_dual', data={
-            'json': json.dumps({'reset': reset}), 'image': (image, 'rgb.png'), 'depth': (depth, 'depth.png')})
+            'json': json.dumps({'reset': reset, **metadata}), 'image': (image, 'rgb.png'), 'depth': (depth, 'depth.png')})
+
+    def test_optional_odometry_is_validated_and_forwarded_with_image(self):
+        agent = Mock()
+        agent.step.return_value = Output(output_trajectory=np.zeros((3, 2)))
+        client = create_app(agent, Task('route', {'instructions': {'a': 'walk'}})).test_client()
+        self.assertEqual(self.post(client, reset=True, odom=[1, 2]).status_code, 400)
+        agent.reset.assert_not_called()
+        self.assertEqual(self.post(client, reset=True, odom=[1, 2, 0.3]).status_code, 200)
+        np.testing.assert_allclose(agent.step.call_args.args[2], [1, 2, 0.3])
+        self.assertEqual(self.post(client).status_code, 200)
+        self.assertIsNone(agent.step.call_args.args[2])
 
     def test_stop_advances_instruction_preserving_memory_and_finishes_task(self):
         agent = SimpleNamespace(reset=Mock(), step=Mock(side_effect=[

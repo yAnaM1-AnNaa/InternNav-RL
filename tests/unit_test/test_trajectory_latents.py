@@ -303,3 +303,47 @@ def test_teacher_supervision_trains_both_compressors(model):
     for layer in (adapter.latent_projection, adapter.latent_mlp[-1], adapter.path_mlp[-1]):
         assert layer.weight.grad.isfinite().all() and layer.weight.grad.abs().sum() > 0
     assert all(p.grad is None for p in model.parameters())
+
+
+def test_fit_save_reload_and_plan_on_cpu(model, monkeypatch, tmp_path):
+    import json
+    import sys
+    from types import SimpleNamespace
+
+    from PIL import Image
+    from transformers import BatchEncoding
+    from scripts.train import train_planning_memory as train
+    from internnav.model.basemodel.internvla_n1.planning_memory import PlanningMemory
+
+    class TinyProcessor:
+        tokenizer = SimpleNamespace(eos_token_id=2, encode=lambda *args, **kwargs: [7])
+
+        def apply_chat_template(self, messages, **kwargs):
+            return messages[0]['content'][0]['text']
+
+        def __call__(self, *, text, images, return_tensors):
+            assert 'door' in text[0] and images[0].size == (4, 4)
+            return BatchEncoding({
+                'input_ids': torch.tensor([[3, 122, 124, 124, 124, 124, 123, 5]]),
+                'pixel_values': torch.full((4, 24), images[0].getpixel((0, 0))[0] / 255.),
+                'image_grid_thw': torch.tensor([[1, 2, 2]]),
+            })
+
+    Image.new('RGB', (4, 4), 'red').save(tmp_path / 'view.png')
+    steps = [{'images': ['view.png'], 'poses': [[i, 0, 0]], 'instruction': 'find the door',
+              'target': 'STOP' if i == 4 else '1 2'} for i in range(5)]
+    manifest = tmp_path / 'episode.jsonl'
+    manifest.write_text(json.dumps({'steps': steps}), encoding='utf-8')
+    output = tmp_path / 'memory.safetensors'
+    monkeypatch.setattr(train.AutoProcessor, 'from_pretrained', lambda *a, **kw: TinyProcessor())
+    monkeypatch.setattr(train.InternVLAN1ForCausalLM, 'from_pretrained', lambda *a, **kw: model)
+    monkeypatch.setattr(sys, 'argv', ['train', '--episodes', str(manifest), '--model', 'tiny',
+                                      '--output', str(output), '--device', 'cpu', '--resize', '4', '4'])
+    train.main()
+    monkeypatch.setenv('INTERNVL_PLANNING_MEMORY_ADAPTER', str(output))
+    memory = PlanningMemory.from_environment(model)
+    for i in range(2):
+        memory.observe(i, (i, 0, 0))
+        _, states = memory.generate(model, i, input_ids=torch.tensor([[3, 4]]), max_new_tokens=1)
+        assert states.shape == (1, 4, 32) and states.isfinite().all()
+    assert len(memory.paths) == 1 and len(memory.latents) == 2

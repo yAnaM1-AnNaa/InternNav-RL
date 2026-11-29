@@ -157,7 +157,9 @@ def planning_thread():
                 del frame_data[min(frame_data.keys())]
             request_started_at = time.monotonic()
             try:
-                response = dual_sys_eval(rgb_bytes, depth_bytes, None, url=manager.server_url, odom=odom_infer)
+                matched = manager.max_data_age <= 0 or min_diff <= manager.max_data_age
+                response = dual_sys_eval(rgb_bytes, depth_bytes, None, url=manager.server_url,
+                                         odom=odom_infer if matched else None)
             except (requests.RequestException, ValueError) as error:
                 manager.last_plan_at = None
                 manager.get_logger().error(f"Inference request failed: {error}")
