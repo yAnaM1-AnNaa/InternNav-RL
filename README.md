@@ -20,6 +20,53 @@
 
 
 
+### System 2 memory for multi-step instructions
+
+The first frame that yields pixel coordinates becomes the task anchor. Subsequent planning calls use the anchor, up to four uniformly sampled observations after it, and the current image. A look-down observation can become the anchor. Subinstruction transitions keep the frame timeline and bounded frame-embedding cache; a new task clears both. Exact uniform sampling retains RGB observations on the host for the duration of the task.
+
+Set `INTERNVL_ENABLE_ANCHOR_PREFIX_CACHE=1` to opt in to reusing decoder keys and values through the first anchor image. A change of instruction or anchor invalidates that prefix. The default is off pending deployment validation.
+
+Each System 2 planning call starts its trajectory slots from the checkpoint’s learned query embeddings. The resulting hidden states condition System 1 for that plan. Visual history carries across instruction boundaries.
+
+### Path and latent memory (4/8/4)
+
+A trained planning-memory adapter enables the following ordering on each DualVLN System 2 call:
+
+```text
+multimodal prompt | up to 4 path tokens | up to 8 latent tokens | 4 learned trajectory queries
+```
+
+Each FIFO is ordered oldest to newest and starts empty. Before planning, the adapter compresses the executed odometry segment since the preceding plan into one token. Four ordered samples encode forward/left displacement, sine/cosine of heading change and cumulative travel distance in the segment's starting body frame. Missing odometry skips that segment. After successful inference (including STOP), the four output states go to a shared linear projection, are concatenated in query order and mapped to one new latent token for the next plan. The four original output states remain the input to System 1 for a motion plan. Subinstruction transitions retain both queues; a new task clears them.
+
+Isaac uses the articulation position and scalar-first quaternion. The ROS client sends image-matched odometry as optional JSON field `odom: [x_m, y_m, yaw_rad]`; older clients can use latent-only history. Habitat DualVLN uses episodic GPS and compass. Only observations at or before the reserved planning frame can enter its path segment. The anchor KV cache ends before the changing memory prefix.
+
+**Fit and enable the adapter.** Use a JSONL manifest with one contiguous episode per line. Each step lists the RGB files visible to that planner call in prompt order (current view last), the new odometry samples since the preceding call in acquisition order (including the current sample), the exact instruction presented to System 2, and the expert response in the checkpoint's pixel coordinate convention or `STOP`. File paths are relative to the manifest. Put consecutive subinstructions in the same episode. For example:
+
+```json
+{"steps":[{"images":["rgb/000.jpg"],"poses":[[0,0,0]],"instruction":"Walk to the doorway.","target":"210 160"},{"images":["rgb/000.jpg","rgb/004.jpg"],"poses":[[0.2,0,0],[0.4,0.1,0.3]],"instruction":"Walk to the doorway.","target":"STOP"}]}
+```
+
+From the repository root in the DualVLN environment:
+
+```bash
+python -m scripts.train.train_planning_memory --model checkpoints/InternVLA-N1-DualVLN --episodes /data/planner/train.jsonl --output /data/planner/memory.safetensors
+export INTERNVL_PLANNING_MEMORY_ADAPTER=/data/planner/memory.safetensors
+```
+
+Set the environment variable on the process that loads the VLM. The trainer freezes the backbone and fits the compressors with teacher-forced next-token supervision on expert waypoint/STOP sequences. It truncates the gradient history every two supervised reads. Training uses single-episode streams; deployment stores one stream per agent. The default adapter bottleneck width is 128. Without adapter weights the original checkpoint runs with visual history and four learned queries.
+
+### Run a three-part route in Isaac Sim
+
+From the repository root, with the H1 assets, R2R val_unseen split and DualVLN checkpoint installed, run:
+
+```bash
+bash scripts/eval/bash/torchrun_eval.sh --config scripts/eval/configs/h1_internvla_n1_async_cfg.py --instruction_file data/eval_multistep_smoke.yaml --task_name bedroom_to_sliding_doors
+```
+
+The example splits trajectory 15, episode 2 into three consecutive instructions and retains its original final goal. The evaluator keeps the robot pose when an intermediate instruction ends. A STOP or step deadline advances to the next instruction; the final STOP or total deadline ends the task. The evaluator and HTTP server check the budget again after inference and discard actions produced past a deadline.
+
+Per-episode metrics and the terminal HTTP response include `step_outcomes`, keyed by YAML instruction name. `stop` records the model's STOP, `step_timeout` a step budget expiring, and `task_timeout` the total budget expiring during that step. `not_run` marks remaining instructions after total timeout. A simulator episode interrupted before task termination can contain `pending` entries. SR and SPL use the source episode's final goal. Intermediate waypoint arrival has no ground-truth label in this example.
+
 ## Usage
 ### eval
 

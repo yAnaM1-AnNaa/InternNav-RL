@@ -1,1 +1,0 @@
-../../walkrisk_rgb_v1_zh.md

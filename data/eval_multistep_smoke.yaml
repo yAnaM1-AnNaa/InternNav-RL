@@ -1,0 +1,10 @@
+# Three consecutive parts of R2R val_unseen episode 2.
+# The source episode supplies the start pose, reference path and final goal.
+bedroom_to_sliding_doors:
+  trajectory_id: 15
+  episode_id: 2
+  total_time: 600
+  instructions:
+    exit_bedroom: Walk out of the bedroom through the open door into the hallway.
+    reach_dining_area: Turn the corner and walk into the dining area.
+    reach_sliding_doors: Pass the dining table and walk into the living room towards the television. Stop near the chair and open sliding doors to outside.

@@ -18,6 +18,7 @@ from internnav.model.utils.misc import set_random_seed
 from internnav.model.utils.vln_utils import S1Input, S1Output, S2Input, S2Output
 
 
+from internnav.model.basemodel.internvla_n1.planning_memory import isaac_planar_pose
 from internnav.utils.latent_planner import LatestLatentPlanner
 
 
@@ -129,19 +130,14 @@ class InternVLAN1Agent(Agent):
         )
         return intrinsic_matrix
 
-    def _infer_plan(self, rgb, depth, pose, instruction, index, prepared=None):
+    def _infer_plan(self, rgb, depth, pose, instruction, index, frame):
         stream = getattr(self, '_s2_stream', None)
         if stream is None and self.device.type == 'cuda':
             stream = torch.cuda.Stream(device=self.device)
             self._s2_stream = stream
         with torch.cuda.stream(stream) if stream is not None else nullcontext():
             try:
-                if prepared is not None:
-                    plan = self.policy.s2_step(
-                        rgb, depth, pose, instruction, self.camera_intrinsic, prepared=prepared
-                    )
-                else:
-                    plan = self.policy.s2_step(rgb, depth, pose, instruction, self.camera_intrinsic)
+                plan = self.policy.s2_step(rgb, depth, pose, instruction, self.camera_intrinsic, frame=frame)
             finally:
                 if stream is not None:
                     stream.synchronize()
@@ -167,20 +163,15 @@ class InternVLAN1Agent(Agent):
         rgb = obs['rgb']
         depth = obs['depth']
         instruction = obs['instruction']
-        pose = np.array([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]])
+        pose = isaac_planar_pose(obs.get('globalgps'), obs.get('globalrotation'))
 
         had_result = self._planner.has_result
         submitted = False
         if self.should_infer_s2(mode):
-            # Record observation history synchronously before submitting so later
-            # step_no_infer calls cannot overtake this frame in policy.rgb_list.
-            prepared = (
-                self.policy.prepare_s2_inputs(rgb, depth, pose, instruction, self.camera_intrinsic)
-                if hasattr(self.policy, 'prepare_s2_inputs')
-                else None
-            )
+            # Reserve the frame before another observation can enter the timeline.
+            frame = self.policy.capture_s2_frame(rgb, pose=pose)
             submitted = self._planner.submit(
-                self._infer_plan, rgb.copy(), depth.copy(), pose.copy(), instruction, self.episode_step, prepared
+                self._infer_plan, rgb.copy(), depth.copy(), pose, instruction, self.episode_step, frame
             )
             if submitted:
                 self._last_s2_step = self.episode_step

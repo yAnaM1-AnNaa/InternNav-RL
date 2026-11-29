@@ -116,7 +116,7 @@ class LatestLatentPlanner:
 
     def reset(self):
         # Invalidate before joining so a late result cannot become a new plan.
-        # Join before the caller resets the VLM's recurrent memory/history.
+        # Join before the caller resets the VLM's visual history.
         with self._condition:
             self._generation += 1
             self._active = self._pending = None

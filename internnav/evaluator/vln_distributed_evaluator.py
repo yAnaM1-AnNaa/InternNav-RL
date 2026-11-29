@@ -141,7 +141,7 @@ class VLNDistributedEvaluator(DistributedEvaluator):
             log.info(f'env{env_id}: {task.instruction()}')
 
     def reset_instruction_history(self, env_ids):
-        """Keep System 2's recurrent memory across steps of the same task."""
+        """Keep System 2's visual history across steps of the same task."""
         options = {'preserve_memory': True} if self.eval_config.agent.model_name == 'internvla_n1' else {}
         self.agent.reset(env_ids, **options)
 
@@ -162,12 +162,8 @@ class VLNDistributedEvaluator(DistributedEvaluator):
         for env_id, task in enumerate(self.instruction_tasks):
             if task is None or self.runner_status[env_id] != runner_status_code.NORMAL:
                 continue
-            if task.deadline is not None and now >= task.deadline:
-                task.index = len(task.steps)
-            elif task.step_deadline is not None and now >= task.step_deadline:
-                task.advance(now)
-                if not task.completed:
-                    reset_indices.append(env_id)
+            if task.update(now) and not task.completed:
+                reset_indices.append(env_id)
             completed_tasks[env_id] = task.completed
             if not task.completed:
                 obs[env_id]['instruction'] = task.instruction()
@@ -182,18 +178,19 @@ class VLNDistributedEvaluator(DistributedEvaluator):
             action = [{self.robot_name: {'stand_still': []}} for _ in obs]
 
         reset_indices = []
+        now = monotonic()
         for env_id, task in enumerate(self.instruction_tasks):
             if task is None or self.runner_status[env_id] != runner_status_code.NORMAL:
                 continue
+            stop_action = {self.robot_name: {'stop': []}}
+            changed = task.update(now, stopped=action[env_id] == stop_action)
             if task.completed:
-                action[env_id] = {self.robot_name: {'stop': []}}
-            elif action[env_id] == {self.robot_name: {'stop': []}}:
-                task.advance(monotonic())
-                if not task.completed:
-                    # An intermediate STOP resets model history and preserves the robot pose.
-                    action[env_id] = {self.robot_name: {'stand_still': []}}
-                    reset_indices.append(env_id)
-                    log.info(f'env{env_id}: {task.instruction()}')
+                action[env_id] = stop_action
+            elif changed:
+                # The outgoing instruction's action must not move the robot after handoff.
+                action[env_id] = {self.robot_name: {'stand_still': []}}
+                reset_indices.append(env_id)
+                log.info(f'env{env_id}: {task.instruction()}')
         if reset_indices:
             self.reset_instruction_history(reset_indices)
 
@@ -269,6 +266,7 @@ class VLNDistributedEvaluator(DistributedEvaluator):
                 if task is not None:
                     for metric in obs['metrics'].values():
                         metric[0]['task_name'] = task.name
+                        metric[0]['step_outcomes'] = task.step_outcomes.copy()
                 log.info(f"{self.now_path_key(reset_info)}: {json.dumps(obs['metrics'], indent=4)}")
                 self.data_collector.save_eval_result(
                     key=self.now_path_key(reset_info),

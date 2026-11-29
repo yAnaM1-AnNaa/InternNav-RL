@@ -18,14 +18,19 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from datetime import datetime
+from enum import Enum
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock
+from typing import Dict, List
+from unittest.mock import Mock, patch
 
 import numpy as np
 import torch
 from flask import Flask, jsonify, request
 from PIL import Image
+
+from internnav.model.basemodel.internvla_n1.planning_memory import isaac_planar_pose
+from internnav.model.utils.visual_history import VisualHistory
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -79,10 +84,14 @@ def make_agent():
     agent._planner = LatestLatentPlanner()
     agent._step_lock = threading.Lock()
     agent._history_lock = threading.RLock()
+    agent._anchor_prefix_cache = None
+    agent._planning_memory = None
+    agent._visual_history = VisualHistory()
+    agent.resize_w = agent.resize_h = 4
+    agent.episode_idx = 0
     agent._observation_idx = 0
     agent.last_s2_idx = 0
     agent.PLAN_STEP_GAP = 1000
-    agent._prepare_s2_inputs = Mock(return_value=(None, 0))
     agent.step_no_infer = Mock()
     agent.step_s1 = Mock(return_value=torch.zeros(1, 4, 3))
     return agent
@@ -256,9 +265,8 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(agent.step_s1.call_args.args[0][0, 0, 0], 7)
         agent._planner.reset()
 
-    def test_real_s2_routing_keeps_recurrent_memory_for_all_non_stop_outputs(self):
+    def test_real_s2_routes_current_latents_for_all_non_stop_outputs(self):
         agent = make_agent()
-        agent.memory_latents = None
         class Batch(dict):
             __getattr__ = dict.__getitem__
 
@@ -271,13 +279,12 @@ class AgentTests(unittest.TestCase):
         agent.model = SimpleNamespace(generate_with_latents=generator)
         with tempfile.TemporaryDirectory() as directory:
             agent.save_dir = directory
-            previous = None
             for text in ['←←', '↓', 'nothing visible', '123', '12 34', 'do not STOP here', 'STOP']:
                 current = torch.randn(1, 4, 8)
                 decoder.return_value = text
                 generator.return_value = (generation, current)
                 action, latent, pixel = agent.step_s2(*inputs())
-                self.assertIs(generator.call_args.kwargs['memory_latents'], previous)
+                self.assertNotIn('memory_latents', generator.call_args.kwargs)
                 if text == 'STOP':
                     self.assertEqual(action, [0])
                     self.assertIsNone(latent)
@@ -287,7 +294,6 @@ class AgentTests(unittest.TestCase):
                 self.assertEqual(agent.llm_output, text)
                 if text == '12 34':
                     self.assertEqual(pixel, [34, 12])
-                previous = current
 
     def test_simulation_uses_s1_on_every_step_and_stop_preempts(self):
         agent = SimAgent.__new__(SimAgent)
@@ -329,7 +335,7 @@ class AgentTests(unittest.TestCase):
         agent.vis_debug = False
         seen_latents = []
 
-        def fake_s2(rgb, depth, pose, instruction, intrinsic, prepared=None):
+        def fake_s2(rgb, depth, pose, instruction, intrinsic, frame=None):
             time.sleep(0.03)
             return plan(int(rgb[0, 0, 0]))
 
@@ -339,7 +345,7 @@ class AgentTests(unittest.TestCase):
 
         agent.policy = SimpleNamespace(
             model=SimpleNamespace(get_system1_type=lambda: 'nextdit_async'),
-            prepare_s2_inputs=Mock(side_effect=lambda *args: ('prepared', 1)),
+            capture_s2_frame=Mock(side_effect=lambda rgb, pose=None: SimpleNamespace(frame_id=0)),
             s2_step=Mock(side_effect=fake_s2),
             step_no_infer=Mock(),
             s1_step_latent=Mock(side_effect=fake_s1),
@@ -371,11 +377,11 @@ class AgentTests(unittest.TestCase):
         order = []
         started, release = threading.Event(), threading.Event()
 
-        def prepare(rgb, depth, pose, instruction, intrinsic):
-            order.append(('s2_prepare', int(rgb[0, 0, 0])))
-            return ('prepared', len(order))
+        def capture(rgb, pose=None):
+            order.append(('s2_capture', int(rgb[0, 0, 0])))
+            return SimpleNamespace(frame_id=len(order))
 
-        def slow_s2(rgb, depth, pose, instruction, intrinsic, prepared=None):
+        def slow_s2(rgb, depth, pose, instruction, intrinsic, frame=None):
             started.set()
             self.assertTrue(release.wait(3))
             p = plan(int(rgb[0, 0, 0]))
@@ -386,7 +392,7 @@ class AgentTests(unittest.TestCase):
             order.append(('no_infer', int(rgb[0, 0, 0])))
 
         agent.policy = SimpleNamespace(
-            prepare_s2_inputs=prepare,
+            capture_s2_frame=capture,
             s2_step=slow_s2,
             step_no_infer=record_only,
             s1_step_latent=Mock(return_value=SimpleNamespace(idx=[1])),
@@ -400,7 +406,7 @@ class AgentTests(unittest.TestCase):
         finally:
             release.set()
             agent._planner.reset()
-        self.assertEqual(order, [('s2_prepare', 10), ('no_infer', 20)])
+        self.assertEqual(order, [('s2_capture', 10), ('no_infer', 20)])
 
     def test_real_records_s2_frame_before_next_step_no_infer(self):
         agent = make_agent()
@@ -410,16 +416,16 @@ class AgentTests(unittest.TestCase):
         order = []
         started, release = threading.Event(), threading.Event()
 
-        def prepare(rgb, depth, pose, instruction, intrinsic, look_down):
-            order.append(('s2_prepare', int(rgb[0, 0, 0])))
-            return ('prepared', len(order))
+        def capture(rgb, look_down=False, *, pose=None):
+            order.append(('s2_capture', int(rgb[0, 0, 0])))
+            return SimpleNamespace(frame_id=len(order))
 
-        def slow_s2(rgb, depth, pose, instruction, intrinsic, look_down=False, *, prepared=None):
+        def slow_s2(rgb, depth, pose, instruction, intrinsic, look_down=False, *, frame=None):
             started.set()
             self.assertTrue(release.wait(3))
             return None, plan(int(rgb[0, 0, 0])).output_latent, None
 
-        agent._prepare_s2_inputs = prepare
+        agent._capture_s2_frame = capture
         agent.step_s2 = slow_s2
         agent.step_no_infer = lambda rgb, depth, pose: order.append(('no_infer', int(rgb[0, 0, 0])))
         try:
@@ -429,7 +435,7 @@ class AgentTests(unittest.TestCase):
         finally:
             release.set()
             agent._planner.reset()
-        self.assertEqual(order, [('s2_prepare', 10), ('no_infer', 20)])
+        self.assertEqual(order, [('s2_capture', 10), ('no_infer', 20)])
 
     def test_real_look_down_waits_for_busy_s2_and_does_not_pollute_history(self):
         agent = make_agent()
@@ -438,7 +444,7 @@ class AgentTests(unittest.TestCase):
         agent.PLAN_STEP_GAP = 10
         started, release = threading.Event(), threading.Event()
 
-        def slow_s2(rgb, depth, pose, instruction, intrinsic, look_down=False, *, prepared=None):
+        def slow_s2(rgb, depth, pose, instruction, intrinsic, look_down=False, *, frame=None):
             if not look_down:
                 started.set()
                 self.assertTrue(release.wait(3))
@@ -466,7 +472,7 @@ class AgentTests(unittest.TestCase):
         started, release = threading.Event(), threading.Event()
         s2_calls = 0
 
-        def slow_s2(rgb, depth, pose, instruction, intrinsic, look_down=False, *, prepared=None):
+        def slow_s2(rgb, depth, pose, instruction, intrinsic, look_down=False, *, frame=None):
             nonlocal s2_calls
             s2_calls += 1
             started.set()
@@ -493,15 +499,13 @@ class AgentTests(unittest.TestCase):
             # Resetting for the next task step re-enters cold start cleanly.
             started.clear()
             release.clear()
-            with tempfile.TemporaryDirectory():
-                agent.memory_latents = 'kept'
-                agent._planner.reset()
-                agent._observation_idx = 0
-                agent.last_s2_idx = float('-inf')
-                next_cold = agent.step(*inputs(20))
-                self.assertEqual(next_cold.output_action, [-1])
-                self.assertTrue(started.wait(3))
-                self.assertEqual(s2_calls, 2)
+            agent._planner.reset()
+            agent._observation_idx = 0
+            agent.last_s2_idx = float('-inf')
+            next_cold = agent.step(*inputs(20))
+            self.assertEqual(next_cold.output_action, [-1])
+            self.assertTrue(started.wait(3))
+            self.assertEqual(s2_calls, 2)
         finally:
             release.set()
             agent._planner.reset()
@@ -522,7 +526,7 @@ class AgentTests(unittest.TestCase):
         started, release = threading.Event(), threading.Event()
         seen_latents = []
 
-        def slow_s2(rgb, depth, pose, instruction, intrinsic, prepared=None):
+        def slow_s2(rgb, depth, pose, instruction, intrinsic, frame=None):
             started.set()
             self.assertTrue(release.wait(3))
             p = plan(int(rgb[0, 0, 0]))
@@ -534,7 +538,7 @@ class AgentTests(unittest.TestCase):
             return SimpleNamespace(idx=[1])
 
         agent.policy = SimpleNamespace(
-            prepare_s2_inputs=Mock(side_effect=lambda *args: ('prepared', 1)),
+            capture_s2_frame=Mock(side_effect=lambda rgb, pose=None: SimpleNamespace(frame_id=0)),
             s2_step=slow_s2,
             step_no_infer=Mock(),
             s1_step_latent=Mock(side_effect=fake_s1),
@@ -566,16 +570,63 @@ class AgentTests(unittest.TestCase):
             agent._planner.reset()
 
 
+class SimulationInstructionTests(unittest.TestCase):
+    def test_three_part_route_discards_late_motion_and_keeps_episode(self):
+        path = 'internnav/evaluator/vln_distributed_evaluator.py'
+        status = load_definition(path, 'runner_status_code')
+        clock = Mock(side_effect=[0, 1, 2, 3, 7, 8, 9])
+        evaluator_type = load_definition(path, 'VLNDistributedEvaluator', {
+            'DistributedEvaluator': object, 'EvalCfg': object, 'InstructionTask': Task,
+            'runner_status_code': status, 'monotonic': clock, 'time': time.time, 'log': Mock(),
+        })
+        evaluator = evaluator_type.__new__(evaluator_type)
+        evaluator.instruction_tasks = [None]
+        evaluator.eval_config = SimpleNamespace(agent=SimpleNamespace(model_name='internvla_n1'))
+        evaluator.runner_status = np.array([status.NORMAL])
+        evaluator.robot_name = 'h1'
+        evaluator.robot_flash = True
+        evaluator.fake_obs = {}
+        evaluator.agent = Mock()
+        evaluator.agent.step.side_effect = [
+            [{'action': [0], 'ideal_flag': True}],
+            [{'action': [1], 'ideal_flag': True}],
+            [{'action': [0], 'ideal_flag': True}],
+        ]
+        config = {'name': 'route', 'instructions': {'a': 'hall', 'b': 'stairs', 'c': 'door'}, 'total_time': 12}
+        evaluator.start_instruction_tasks([SimpleNamespace(data={'instruction_task': config})], [0])
+        for step, word, expected in [(0, 'hall', 'stand_still'), (1, 'stairs', 'stand_still'), (2, 'door', 'stop')]:
+            obs, actions = evaluator.get_action([{'instruction': ''}], [])
+            self.assertIn(word, obs[0]['instruction'])
+            self.assertEqual(actions.tolist(), [{'h1': {expected: []}}])
+            self.assertEqual(evaluator.instruction_tasks[0].index, step + 1)
+        self.assertEqual(evaluator.agent.reset.call_count, 2)
+        for call in evaluator.agent.reset.call_args_list:
+            self.assertEqual(call.args, ([0],))
+            self.assertEqual(call.kwargs, {'preserve_memory': True})
+        self.assertEqual(evaluator.instruction_tasks[0].step_outcomes, {'a': 'stop', 'b': 'step_timeout', 'c': 'stop'})
+
+
 class HttpInstructionTests(unittest.TestCase):
     @staticmethod
-    def post(client, reset=False):
+    def post(client, reset=False, **metadata):
         image, depth = io.BytesIO(), io.BytesIO()
         Image.fromarray(np.zeros((4, 4, 3), dtype=np.uint8)).save(image, format='PNG')
         Image.fromarray(np.zeros((4, 4), dtype=np.uint16)).save(depth, format='PNG')
         image.seek(0)
         depth.seek(0)
         return client.post('/eval_dual', data={
-            'json': json.dumps({'reset': reset}), 'image': (image, 'rgb.png'), 'depth': (depth, 'depth.png')})
+            'json': json.dumps({'reset': reset, **metadata}), 'image': (image, 'rgb.png'), 'depth': (depth, 'depth.png')})
+
+    def test_optional_odometry_is_validated_and_forwarded_with_image(self):
+        agent = Mock()
+        agent.step.return_value = Output(output_trajectory=np.zeros((3, 2)))
+        client = create_app(agent, Task('route', {'instructions': {'a': 'walk'}})).test_client()
+        self.assertEqual(self.post(client, reset=True, odom=[1, 2]).status_code, 400)
+        agent.reset.assert_not_called()
+        self.assertEqual(self.post(client, reset=True, odom=[1, 2, 0.3]).status_code, 200)
+        np.testing.assert_allclose(agent.step.call_args.args[2], [1, 2, 0.3])
+        self.assertEqual(self.post(client).status_code, 200)
+        self.assertIsNone(agent.step.call_args.args[2])
 
     def test_stop_advances_instruction_preserving_memory_and_finishes_task(self):
         agent = SimpleNamespace(reset=Mock(), step=Mock(side_effect=[
@@ -592,6 +643,20 @@ class HttpInstructionTests(unittest.TestCase):
         self.assertIn('find door', agent.step.call_args.args[3])
         self.assertTrue(self.post(client).json['task_completed'])
         self.assertTrue(task.completed)
+
+    def test_inference_crossing_deadline_discards_trajectory(self):
+        agent = Mock()
+        agent.step.side_effect = [Output(output_trajectory=np.zeros((3, 2))), Output(output_action=[0])]
+        task = Task('route', {'instructions': {'one': 'find chair', 'two': 'find door'}, 'total_time': 10})
+        client = create_app(agent, task).test_client()
+        with patch.dict(create_app.__globals__, time=SimpleNamespace(monotonic=Mock(side_effect=[0, 5, 6, 7, 8]))):
+            self.assertEqual(self.post(client, True).json, {'discrete_action': [0]})
+            agent.reset.assert_called_with(preserve_memory=True)
+            terminal = self.post(client).json
+            self.assertEqual(terminal['step_outcomes'], {'one': 'step_timeout', 'two': 'stop'})
+            self.assertTrue(terminal['task_completed'])
+            self.assertEqual(self.post(client).json, terminal)
+            self.assertEqual(agent.step.call_count, 2)
 
     def test_final_step_timeout_returns_completion(self):
         agent = SimpleNamespace(reset=Mock(), step=Mock(return_value=Output(output_trajectory=np.zeros((3, 2)))))

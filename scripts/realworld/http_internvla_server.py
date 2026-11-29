@@ -11,7 +11,6 @@ from PIL import Image
 from internnav.agent.internvla_n1_agent_realworld import InternVLAN1AsyncAgent
 from internnav.utils.instruction_task import InstructionTask as Task
 
-CAMERA_POSE = np.eye(4)
 CAMERA_INTRINSIC = np.array(
     [[386.5, 0.0, 328.9, 0.0], [0.0, 386.5, 244.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]]
 )
@@ -25,35 +24,42 @@ def create_app(agent, task):
     def eval_dual():
         nonlocal started
         now = time.monotonic()
-        if json.loads(request.form['json'])['reset'] or not started:
+        metadata = json.loads(request.form['json'])
+        pose = metadata.get('odom')
+        if pose is not None:
+            try:
+                pose = np.asarray(pose, dtype=np.float64)
+            except (ValueError, TypeError):
+                return jsonify(error='odom must be [x, y, yaw]'), 400
+            if pose.shape != (3,) or not np.isfinite(pose).all():
+                return jsonify(error='odom must be a finite [x, y, yaw]'), 400
+        if metadata['reset'] or not started:
             task.reset(now)
             agent.reset()
             started = True
 
-        if task.deadline is not None and now >= task.deadline:
-            task.index = len(task.steps)
+        changed = task.update(now)
         if task.completed:
-            return jsonify(discrete_action=[0], task_completed=True)
-
-        timed_out = task.step_deadline is not None and now >= task.step_deadline
-        if timed_out:
-            task.advance(now)
+            return jsonify(discrete_action=[0], task_completed=True, step_outcomes=task.step_outcomes)
+        if changed:
             agent.reset(preserve_memory=True)
-            if task.completed:
-                return jsonify(discrete_action=[0], task_completed=True)
 
         image = np.asarray(Image.open(request.files['image'].stream).convert('RGB'))
         depth = np.asarray(Image.open(request.files['depth'].stream).convert('I'), dtype=np.float32) / 10000.0
-        inputs = (image, depth, CAMERA_POSE, task.instruction(), CAMERA_INTRINSIC)
+        inputs = (image, depth, pose, task.instruction(), CAMERA_INTRINSIC)
         result = agent.step(*inputs)
         if result.output_action == [-1]:
-            # Cold start: hold the robot stationary until this step's first S2 plan is ready.
+            # Cold start: hold the robot stationary until this step's first S2 plan is ready,
+            # unless the deadline itself elapsed while handling this request.
+            if task.update(time.monotonic(), stopped=False):
+                if task.completed:
+                    return jsonify(discrete_action=[0], task_completed=True, step_outcomes=task.step_outcomes)
+                agent.reset(preserve_memory=True)
+                return jsonify(discrete_action=[0])
             return jsonify(discrete_action=[0], cold_start=True)
-        if result.output_action == [0]:
-            # This STOP belongs to the instruction evaluated after any timeout transition.
-            task.advance(time.monotonic())
+        if task.update(time.monotonic(), stopped=result.output_action == [0]):
             if task.completed:
-                return jsonify(discrete_action=[0], task_completed=True)
+                return jsonify(discrete_action=[0], task_completed=True, step_outcomes=task.step_outcomes)
             agent.reset(preserve_memory=True)
             return jsonify(discrete_action=[0])
 
@@ -80,7 +86,7 @@ def main():
     default_instruction_file = (
         Path(data_root) / 'InternNav-RL/scripts/realworld/instructions.yaml'
         if data_root
-        else Path(__file__).resolve().parent / 'instructions.yaml'
+        else Path(__file__).with_name('instructions.yaml')
     )
     parser.add_argument('--instruction_file', type=Path, default=default_instruction_file)
     parser.add_argument('--task_name', default=None, help='Task in the YAML; defaults to the first one')
