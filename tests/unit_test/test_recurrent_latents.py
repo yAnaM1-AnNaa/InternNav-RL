@@ -22,6 +22,7 @@ def model(monkeypatch):
         image_token_id=124,
         video_token_id=125,
         vision_start_token_id=122,
+        vision_end_token_id=123,
         rope_scaling={'type': 'mrope', 'mrope_section': [1, 1, 2]},
         vision_config={
             'depth': 1,
@@ -139,3 +140,111 @@ def test_generation_preparation_keeps_positional_cache_arguments(model):
     )
     torch.testing.assert_close(inputs['input_ids'], prompt)
     assert inputs['memory_latents'] is memory
+
+
+def test_anchor_kv_matches_uncached_prefill_and_decode_with_new_frames_and_recurrent_queries(model):
+    cache = model_module.AnchorPrefixCache()
+    anchor = torch.randn(4, 24)
+    prefix = [3, 122, 124, 124, 124, 124, 123]
+    first_prompt = torch.tensor([[*prefix, 4]])
+    _, previous = model.generate_with_latents(
+        first_prompt,
+        anchor_prefix_cache=cache,
+        pixel_values=anchor,
+        image_grid_thw=torch.tensor([[1, 2, 2]]),
+        max_new_tokens=2,
+        do_sample=False,
+    )
+    assert cache.input_ids.tolist() == [prefix]
+    assert all(key.shape[-2] == value.shape[-2] == len(prefix) for key, value in cache.key_values)
+
+    current = torch.randn(6, 24)
+    prompt = torch.tensor([[*prefix, 5, 122, *([124] * 6), 123, 6, 7]])
+    kwargs = {
+        'pixel_values': torch.cat([anchor, current]),
+        'image_grid_thw': torch.tensor([[1, 2, 2], [1, 2, 3]]),
+        'memory_latents': previous,
+        'max_new_tokens': 3,
+        'do_sample': False,
+        'output_scores': True,
+    }
+    original_cache = cache.key_values
+    original_rope, original_delta = model.get_rope_index(
+        torch.cat([prompt, prompt.new_full((1, 4), model_module.TRAJ_TOKEN_INDEX)], dim=1),
+        kwargs['image_grid_thw'],
+    )
+    with patch.object(model.visual, 'forward', wraps=model.visual.forward) as visual_forward:
+        cached, cached_latents = model.generate_with_latents(prompt, anchor_prefix_cache=cache, **kwargs)
+    assert visual_forward.call_count == 1
+    torch.testing.assert_close(visual_forward.call_args.args[0], current)
+    torch.testing.assert_close(model.rope_deltas, original_delta)
+    assert original_rope.shape == (3, 1, prompt.shape[1] + 4)
+    assert cache.key_values is original_cache
+    assert all(key.shape[-2] == len(prefix) for key, _ in cache.key_values)
+    uncached, uncached_latents = model.generate_with_latents(prompt, **kwargs)
+    torch.testing.assert_close(cached.sequences, uncached.sequences)
+    torch.testing.assert_close(cached_latents, uncached_latents, atol=1e-5, rtol=1e-5)
+    torch.testing.assert_close(cached.scores, uncached.scores, atol=1e-5, rtol=1e-5)
+
+
+def test_anchor_kv_rebuilds_for_changed_instruction_or_anchor_pixels(model):
+    cache = model_module.AnchorPrefixCache()
+    anchor = torch.randn(4, 24)
+    prompt = torch.tensor([[3, 122, 124, 124, 124, 124, 123, 4]])
+    grid = torch.tensor([[1, 2, 2]])
+
+    def generate(ids, pixels):
+        return model.generate_with_latents(
+            ids, anchor_prefix_cache=cache, pixel_values=pixels, image_grid_thw=grid, max_new_tokens=2
+        )
+
+    generate(prompt, anchor)
+    with patch.object(model.visual, 'forward', wraps=model.visual.forward) as visual_forward:
+        generate(prompt, anchor.clone())
+    visual_forward.assert_not_called()
+
+    original_key_values = cache.key_values
+    changed_instruction = prompt.clone()
+    changed_instruction[0, 0] = 8
+    generate(changed_instruction, anchor)
+    assert cache.key_values is not original_key_values
+    torch.testing.assert_close(cache.input_ids, changed_instruction[:, :-1])
+
+    original_key_values = cache.key_values
+    changed_anchor = anchor + 1
+    generate(changed_instruction, changed_anchor)
+    assert cache.key_values is not original_key_values
+    torch.testing.assert_close(cache.pixels, changed_anchor)
+
+def test_cached_image_features_match_qwen_across_frame_reorder(model):
+    from internnav.model.basemodel.internvla_n1.frame_embedding_cache import FrameEmbeddingCache
+
+    cache = FrameEmbeddingCache()
+    prefix_cache = model_module.AnchorPrefixCache()
+    torch.manual_seed(22)
+    frames = torch.randn(4, 4, 24)
+    image = [122, 124, 124, 124, 124, 123]
+    prompt = torch.tensor([[3, *image, 4, *image, 5, *image, 6]])
+    grid = torch.tensor([[1, 2, 2]] * 3)
+
+    def generate(ids, cached, prior):
+        kwargs = {}
+        if cached:
+            kwargs.update(frame_embedding_cache=cache, frame_ids=ids, anchor_prefix_cache=prefix_cache)
+        return model.generate_with_latents(
+            prompt, pixel_values=torch.cat([frames[i] for i in ids]), image_grid_thw=grid,
+            memory_latents=prior, max_new_tokens=2, do_sample=False, output_scores=True, **kwargs
+        )
+
+    first, previous = generate((0, 1, 2), True, None)
+    first_ref, ref_latents = generate((0, 1, 2), False, None)
+    torch.testing.assert_close(first.scores, first_ref.scores)
+    torch.testing.assert_close(previous, ref_latents)
+    with patch.object(model.visual, 'forward', wraps=model.visual.forward) as visual:
+        actual, latents = generate((0, 2, 3), True, previous)
+        assert visual.call_count == 1
+        torch.testing.assert_close(visual.call_args.args[0], frames[3])
+    expected, ref_latents = generate((0, 2, 3), False, previous)
+    torch.testing.assert_close(actual.sequences, expected.sequences)
+    torch.testing.assert_close(actual.scores, expected.scores, atol=1e-5, rtol=1e-5)
+    torch.testing.assert_close(latents, ref_latents, atol=1e-5, rtol=1e-5)

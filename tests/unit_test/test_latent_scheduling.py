@@ -20,12 +20,15 @@ from contextlib import nullcontext
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import numpy as np
 import torch
 from flask import Flask, jsonify, request
 from PIL import Image
+
+from internnav.model.utils.subinstruction_handoff import SubinstructionHandoff
+from internnav.model.utils.visual_history import VisualHistory
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -79,6 +82,11 @@ def make_agent():
     agent._planner = LatestLatentPlanner()
     agent._step_lock = threading.Lock()
     agent._history_lock = threading.RLock()
+    agent._subinstruction_handoff = SubinstructionHandoff('current')
+    agent._anchor_prefix_cache = None
+    agent._visual_history = VisualHistory()
+    agent.resize_w = agent.resize_h = 4
+    agent.episode_idx = 0
     agent._observation_idx = 0
     agent.last_s2_idx = 0
     agent.PLAN_STEP_GAP = 1000
@@ -261,6 +269,46 @@ class AgentTests(unittest.TestCase):
                 if text == '12 34':
                     self.assertEqual(pixel, [34, 12])
                 previous = current
+
+    def test_real_s2_subinstruction_handoff_leaves_mid_instruction_recurrence_intact(self):
+        class Batch(dict):
+            __getattr__ = dict.__getitem__
+
+        waypoint = torch.ones(1, 4, 8)
+        later_waypoint = waypoint * 2
+        unrelated = waypoint * 3
+        stop = waypoint * 4
+        replies = [('12 34', waypoint), ('56 78', later_waypoint), ('not a coordinate', unrelated), ('STOP', stop)]
+        for mode, expected in [('current', stop), ('last_coordinate', later_waypoint), ('learned', None)]:
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory:
+                agent = make_agent()
+                agent.memory_latents = None
+                agent.save_dir = directory
+                agent._subinstruction_handoff = SubinstructionHandoff(mode)
+                prepared_batch = Batch(input_ids=torch.tensor([[1, 2]]))
+                agent._prepare_s2_inputs = Mock(return_value=(prepared_batch, 1))
+                decoder = Mock(side_effect=[text for text, _ in replies] + ['STOP'])
+                generation = SimpleNamespace(sequences=torch.tensor([[1, 2, 3]]))
+                generator = Mock(side_effect=[(generation, latents) for _, latents in replies] + [(generation, stop)])
+                agent.model = SimpleNamespace(generate_with_latents=generator)
+                agent.processor = SimpleNamespace(tokenizer=SimpleNamespace(decode=decoder))
+
+                previous = None
+                for _, current in replies:
+                    agent.step_s2(*inputs())
+                    self.assertIs(generator.call_args.kwargs['memory_latents'], previous)
+                    previous = current
+
+                with patch('os.makedirs'):
+                    agent.reset(preserve_memory=True)
+                self.assertIs(agent.memory_latents, expected)
+
+                agent.save_dir = directory
+                agent.step_s2(*inputs())
+                self.assertIs(generator.call_args.kwargs['memory_latents'], expected)
+                with patch('os.makedirs'):
+                    agent.reset(preserve_memory=True)
+                self.assertIs(agent.memory_latents, stop if mode == 'current' else None)
 
     def test_simulation_uses_s1_on_every_step_and_stop_preempts(self):
         agent = SimAgent.__new__(SimAgent)

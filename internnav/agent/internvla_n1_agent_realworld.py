@@ -19,7 +19,10 @@ from collections import OrderedDict
 from PIL import Image
 from transformers import AutoProcessor
 
-from internnav.model.basemodel.internvla_n1.internvla_n1 import InternVLAN1ForCausalLM
+from internnav.model.basemodel.internvla_n1.frame_embedding_cache import FrameEmbeddingCache
+from internnav.model.basemodel.internvla_n1.internvla_n1 import AnchorPrefixCache, InternVLAN1ForCausalLM
+from internnav.model.utils.subinstruction_handoff import SubinstructionHandoff
+from internnav.model.utils.visual_history import VisualHistory
 from internnav.model.utils.vln_utils import S2Output, split_and_clean, traj_to_actions
 from internnav.utils.latent_planner import LatestLatentPlanner
 
@@ -75,15 +78,17 @@ class InternVLAN1AsyncAgent:
             }
         )
 
-        self.rgb_list = []
-        self.depth_list = []
-        self.pose_list = []
+        self._visual_history = VisualHistory()
+        self._s2_input_frames = []
+        self._frame_embedding_cache = FrameEmbeddingCache()
+        self._anchor_prefix_cache = AnchorPrefixCache() if os.getenv('INTERNVL_ENABLE_ANCHOR_PREFIX_CACHE') == '1' else None
         self.episode_idx = 0
         self.conversation_history = []
         self.llm_output = ""
         self.past_key_values = None
         self.last_s2_idx = float('-inf')
         self.memory_latents = None
+        self._subinstruction_handoff = SubinstructionHandoff()
 
         # output
         self.output_action = None
@@ -95,20 +100,26 @@ class InternVLAN1AsyncAgent:
     def reset(self, *, preserve_memory=False):
         with self._step_lock:
             self._planner.reset()
-            self._reset_state(preserve_memory=preserve_memory)
+            with self._history_lock:
+                self._reset_state(preserve_memory=preserve_memory)
 
     def _reset_state(self, *, preserve_memory=False):
         self._observation_idx = 0
         self.last_s2_idx = float('-inf')
-        self.rgb_list = []
-        self.depth_list = []
-        self.pose_list = []
-        self.episode_idx = 0
         self.conversation_history = []
         self.llm_output = ""
+        self.input_images = []
+        self._s2_input_frames = []
         self.past_key_values = None
+        if self._anchor_prefix_cache is not None:
+            self._anchor_prefix_cache = AnchorPrefixCache()
         if not preserve_memory:
-            self.memory_latents = None
+            self._visual_history = VisualHistory()
+            self._frame_embedding_cache = FrameEmbeddingCache()
+            self.episode_idx = 0
+        self.memory_latents = self._subinstruction_handoff.reset(
+            self.memory_latents, preserve_memory=preserve_memory
+        )
 
         self.output_action = None
         self.output_latent = None
@@ -128,15 +139,19 @@ class InternVLAN1AsyncAgent:
         return list(actions)
 
     def step_no_infer(self, rgb, depth, pose):
-        with self._history_lock:
-            self._record_observation(rgb)
+        self._save_frame(self._capture_s2_frame(rgb))
 
-    def _record_observation(self, rgb):
-        image = Image.fromarray(rgb).convert('RGB')
-        image = image.resize((self.resize_w, self.resize_h))
-        self.rgb_list.append(image)
-        image.save(f"{self.save_dir}/debug_raw_{self.episode_idx: 04d}.jpg")
-        self.episode_idx += 1
+    def _capture_s2_frame(self, rgb, look_down=False):
+        with self._history_lock:
+            image = Image.fromarray(rgb).convert('RGB')
+            if not look_down:
+                image = image.resize((self.resize_w, self.resize_h))
+                self.episode_idx += 1
+            return self._visual_history.capture(image, look_down=look_down)
+
+    def _save_frame(self, frame):
+        suffix = '_look_down' if frame.look_down else ''
+        frame.image.save(f"{self.save_dir}/debug_raw_{frame.history_index: 04d}{suffix}.jpg")
 
     def trajectory_tovw(self, trajectory, kp=1.0):
         subgoal = trajectory[-1]
@@ -145,14 +160,14 @@ class InternVLAN1AsyncAgent:
         angular_vel = np.clip(angular_vel, -0.5, 0.5)
         return linear_vel, angular_vel
 
-    def _infer_plan(self, rgb, depth, pose, instruction, intrinsic, look_down):
+    def _infer_plan(self, rgb, depth, pose, instruction, intrinsic, look_down, frame):
         # Separate CUDA streams allow the independent S1/S2 paths to overlap.
         stream = torch.cuda.Stream(device=self.device) if self.device.type == 'cuda' else None
         if stream is not None:
             stream.wait_stream(torch.cuda.default_stream(self.device))
         with torch.cuda.stream(stream) if stream is not None else nullcontext():
             try:
-                action, latent, pixel = self.step_s2(rgb, depth, pose, instruction, intrinsic, look_down)
+                action, latent, pixel = self.step_s2(rgb, depth, pose, instruction, intrinsic, look_down, frame=frame)
             finally:
                 if stream is not None:
                     stream.synchronize()
@@ -172,8 +187,9 @@ class InternVLAN1AsyncAgent:
     def _step(self, rgb, depth, pose, instruction, intrinsic, look_down):
         self._observation_idx += 1
         due = self._observation_idx - self.last_s2_idx > self.PLAN_STEP_GAP
-        submitted = False
-        if due or look_down:
+        if (due or look_down) and not self._planner.busy:
+            # Reserve the frame before another observation can enter the timeline.
+            frame = self._capture_s2_frame(rgb, look_down)
             submitted = self._planner.submit(
                 self._infer_plan,
                 rgb.copy(),
@@ -182,10 +198,13 @@ class InternVLAN1AsyncAgent:
                 instruction,
                 copy.deepcopy(intrinsic),
                 look_down,
+                frame,
             )
             if submitted:
                 self.last_s2_idx = self._observation_idx
-        if not submitted:
+            else:
+                self._save_frame(frame)
+        elif not look_down:
             self.step_no_infer(rgb, depth, pose)
 
         try:
@@ -220,34 +239,28 @@ class InternVLAN1AsyncAgent:
             return S2Output(output_action=[0])
         return S2Output(output_trajectory=trajectory, output_pixel=plan.output_pixel)
 
-    def _prepare_s2_inputs(self, rgb, depth, pose, instruction, intrinsic, look_down):
-        image = Image.fromarray(rgb).convert('RGB')
-        if not look_down:
-            image = image.resize((self.resize_w, self.resize_h))
-            self.rgb_list.append(image)
-            image.save(f"{self.save_dir}/debug_raw_{self.episode_idx: 04d}.jpg")
-        else:
-            image.save(f"{self.save_dir}/debug_raw_{self.episode_idx: 04d}_look_down.jpg")
+    def _prepare_s2_inputs(self, rgb, depth, pose, instruction, intrinsic, look_down, *, frame=None):
+        if frame is None:
+            frame = self._capture_s2_frame(rgb, look_down)
+        self._save_frame(frame)
+
         if not look_down:
             self.conversation_history = []
             self.past_key_values = None
 
             sources = copy.deepcopy(self.conversation)
             sources[0]["value"] = sources[0]["value"].replace('<instruction>.', instruction)
-            cur_images = self.rgb_list[-1:]
-            if self.episode_idx == 0:
-                history_id = []
-            else:
-                history_id = np.unique(np.linspace(0, self.episode_idx - 1, self.num_history, dtype=np.int32)).tolist()
-                placeholder = (DEFAULT_IMAGE_TOKEN + '\n') * len(history_id)
+            history = self._visual_history.select(frame, self.num_history)
+            if history:
+                placeholder = (DEFAULT_IMAGE_TOKEN + '\n') * len(history)
                 sources[0]["value"] += f' These are your historical observations: {placeholder}.'
 
-            history_id = sorted(history_id)
-            self.input_images = [self.rgb_list[i] for i in history_id] + cur_images
+            self._s2_input_frames = [*history, frame]
+            self.input_images = [entry.image for entry in self._s2_input_frames]
             input_img_id = 0
-            self.episode_idx += 1
         else:
-            self.input_images.append(image)
+            self._s2_input_frames.append(frame)
+            self.input_images.append(frame.image)
             input_img_id = -1
             assert self.llm_output != "", "Last llm_output should not be empty when look down"
             sources = [{"from": "human", "value": ""}, {"from": "gpt", "value": ""}]
@@ -273,15 +286,25 @@ class InternVLAN1AsyncAgent:
         text = self.processor.apply_chat_template(self.conversation_history, tokenize=False, add_generation_prompt=True)
 
         inputs = self.processor(text=[text], images=self.input_images, return_tensors="pt").to(self.device)
-        return inputs, self.episode_idx
+        return inputs, frame.history_index + (not frame.look_down)
 
-    def step_s2(self, rgb, depth, pose, instruction, intrinsic, look_down=False):
+    def step_s2(self, rgb, depth, pose, instruction, intrinsic, look_down=False, *, frame=None):
         with self._history_lock:
-            inputs, inference_idx = self._prepare_s2_inputs(rgb, depth, pose, instruction, intrinsic, look_down)
+            frame_kwargs = {'frame': frame} if frame is not None else {}
+            inputs, inference_idx = self._prepare_s2_inputs(
+                rgb, depth, pose, instruction, intrinsic, look_down, **frame_kwargs
+            )
+            frames = getattr(self, '_s2_input_frames', ())
+            frame = frames[-1] if frames else None
+            cache_kwargs = (
+                self._visual_history.generation_kwargs(frames, self._frame_embedding_cache, self._anchor_prefix_cache)
+                if frames else {}
+            )
         t0 = time.time()
         with torch.no_grad():
             outputs, self.memory_latents = self.model.generate_with_latents(
                 **inputs,
+                **cache_kwargs,
                 memory_latents=self.memory_latents,
                 max_new_tokens=128,
                 do_sample=False,
@@ -302,7 +325,11 @@ class InternVLAN1AsyncAgent:
         coordinates = re.fullmatch(r'\s*(\d+)\s+(\d+)\s*', self.llm_output)
         pixel_goal = None
         if coordinates:
+            self._subinstruction_handoff.record_coordinate(self.memory_latents)
             pixel_goal = [int(coordinates[2]), int(coordinates[1])]
+            if frame is not None:
+                with self._history_lock:
+                    self._visual_history.set_anchor(frame)
         return None, self.memory_latents, pixel_goal
 
     def step_s1(self, latent, rgb, depth):

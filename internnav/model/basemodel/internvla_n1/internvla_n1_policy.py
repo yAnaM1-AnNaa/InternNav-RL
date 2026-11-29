@@ -1,5 +1,6 @@
 import copy
 import itertools
+import os
 import re
 import threading
 from collections import OrderedDict
@@ -11,10 +12,14 @@ from PIL import Image
 from transformers import AutoProcessor, AutoTokenizer, PreTrainedModel
 
 from internnav.configs.model.base_encoders import ModelCfg
+from internnav.model.basemodel.internvla_n1.frame_embedding_cache import FrameEmbeddingCache
 from internnav.model.basemodel.internvla_n1.internvla_n1 import (
+    AnchorPrefixCache,
     InternVLAN1ForCausalLM,
     InternVLAN1ModelConfig,
 )
+from internnav.model.utils.subinstruction_handoff import SubinstructionHandoff
+from internnav.model.utils.visual_history import VisualHistory
 from internnav.model.utils.vln_utils import (
     S1Output,
     S2Output,
@@ -52,14 +57,16 @@ class InternVLAN1Net(PreTrainedModel):
         self.resize_w = self.model_config.resize_w
         self.resize_h = self.model_config.resize_h
 
-        self.rgb_list = []
-        self.depth_list = []
-        self.pose_list = []
+        self._visual_history = VisualHistory()
+        self._s2_input_frames = []
+        self._frame_embedding_cache = FrameEmbeddingCache()
+        self._anchor_prefix_cache = AnchorPrefixCache() if os.getenv('INTERNVL_ENABLE_ANCHOR_PREFIX_CACHE') == '1' else None
         self.episode_idx = 0  # S2's episode idx is different from the system's idx
         self.conversation_history = []  # Multi-turn conversation exists when looking down
         self.llm_output = ""
         self._history_lock = threading.RLock()
         self.memory_latents = None
+        self._subinstruction_handoff = SubinstructionHandoff()
 
     def init_prompts(self):
         self.DEFAULT_IMAGE_TOKEN = "<image>"
@@ -89,14 +96,20 @@ class InternVLAN1Net(PreTrainedModel):
         )
 
     def reset(self, *, preserve_memory=False):
-        self.rgb_list = []
-        self.depth_list = []
-        self.pose_list = []
-        self.episode_idx = 0
-        self.conversation_history = []
-        self.llm_output = ""
-        if not preserve_memory:
-            self.memory_latents = None
+        with self._history_lock:
+            self.conversation_history = []
+            self.llm_output = ""
+            self.input_images = []
+            self._s2_input_frames = []
+            if self._anchor_prefix_cache is not None:
+                self._anchor_prefix_cache = AnchorPrefixCache()
+            if not preserve_memory:
+                self._visual_history = VisualHistory()
+                self._frame_embedding_cache = FrameEmbeddingCache()
+                self.episode_idx = 0
+            self.memory_latents = self._subinstruction_handoff.reset(
+                self.memory_latents, preserve_memory=preserve_memory
+            )
 
     def parse_actions(self, output):
         action_patterns = '|'.join(re.escape(action) for action in self.actions2idx)
@@ -106,20 +119,20 @@ class InternVLAN1Net(PreTrainedModel):
         actions = itertools.chain.from_iterable(actions)
         return list(actions)
 
-    def step_no_infer(self, rgb, depth, pose):
+    def capture_s2_frame(self, rgb, look_down=False):
         with self._history_lock:
             image = Image.fromarray(rgb).convert('RGB')
-            image = image.resize((self.resize_w, self.resize_h))
-            self.rgb_list.append(image)
-            self.episode_idx += 1
+            if not look_down:
+                image = image.resize((self.resize_w, self.resize_h))
+                self.episode_idx += 1
+            return self._visual_history.capture(image, look_down=look_down)
 
-    def _prepare_s2_inputs(self, rgb, depth, pose, instruction, intrinsic, look_down=False):
-        # Need to be careful: look_down images are not added to rgb_list and won't be selected as history
-        # 1. Preprocess input
-        image = Image.fromarray(rgb).convert('RGB')
-        if not look_down:  # Don't add look_down images to rgb_list
-            image = image.resize((self.resize_w, self.resize_h))
-            self.rgb_list.append(image)
+    def step_no_infer(self, rgb, depth, pose):
+        self.capture_s2_frame(rgb)
+
+    def _prepare_s2_inputs(self, rgb, depth, pose, instruction, intrinsic, look_down=False, *, frame=None):
+        if frame is None:
+            frame = self.capture_s2_frame(rgb, look_down)
 
         # 2. Prepare input for the model
         if not look_down:
@@ -129,21 +142,18 @@ class InternVLAN1Net(PreTrainedModel):
             sources = copy.deepcopy(self.conversation)
             sources[0]["value"] = sources[0]["value"].replace('<instruction>.', instruction)
             # 2.2 images
-            cur_images = self.rgb_list[-1:]
-            if self.episode_idx == 0:
-                history_id = []
-            else:
-                history_id = np.unique(np.linspace(0, self.episode_idx - 1, self.num_history, dtype=np.int32)).tolist()
-                placeholder = (self.DEFAULT_IMAGE_TOKEN + '\n') * len(history_id)
+            history = self._visual_history.select(frame, self.num_history)
+            if history:
+                placeholder = (self.DEFAULT_IMAGE_TOKEN + '\n') * len(history)
                 sources[0]["value"] += f' These are your historical observations: {placeholder}.'
 
-            history_id = sorted(history_id)
-            self.input_images = [self.rgb_list[i] for i in history_id] + cur_images
+            self._s2_input_frames = [*history, frame]
+            self.input_images = [entry.image for entry in self._s2_input_frames]
             input_img_id = 0
-            self.episode_idx += 1  # Only increment when not looking down to maintain correspondence with rgb_list idx
         else:
             # Continue conversation based on previous when looking down
-            self.input_images.append(image)  # This image should be the look_down image
+            self._s2_input_frames.append(frame)
+            self.input_images.append(frame.image)
             input_img_id = -1
             assert self.llm_output != "", "Last llm_output should not be empty when look down"
             sources = [{"from": "human", "value": ""}, {"from": "gpt", "value": ""}]
@@ -172,14 +182,22 @@ class InternVLAN1Net(PreTrainedModel):
 
         return inputs
 
-    def s2_step(self, rgb, depth, pose, instruction, intrinsic, look_down=False):
+    def s2_step(self, rgb, depth, pose, instruction, intrinsic, look_down=False, *, frame=None):
         with self._history_lock:
-            inputs = self._prepare_s2_inputs(rgb, depth, pose, instruction, intrinsic, look_down)
+            frame_kwargs = {'frame': frame} if frame is not None else {}
+            inputs = self._prepare_s2_inputs(rgb, depth, pose, instruction, intrinsic, look_down, **frame_kwargs)
+            frames = getattr(self, '_s2_input_frames', ())
+            frame = frames[-1] if frames else None
+            cache_kwargs = (
+                self._visual_history.generation_kwargs(frames, self._frame_embedding_cache, self._anchor_prefix_cache)
+                if frames else {}
+            )
 
         # 3. Model inference
         with torch.no_grad():
             generation, self.memory_latents = self.model.generate_with_latents(
                 **inputs,
+                **cache_kwargs,
                 memory_latents=self.memory_latents,
                 max_new_tokens=128,
                 do_sample=False,
@@ -188,7 +206,8 @@ class InternVLAN1Net(PreTrainedModel):
         self.llm_output = self.processor.tokenizer.decode(
             output_ids[0][inputs.input_ids.shape[1] :], skip_special_tokens=True
         )
-        print(f"============ output {self.episode_idx}  {self.llm_output}")
+        inference_idx = self.episode_idx if frame is None else frame.history_index + (not frame.look_down)
+        print(f"============ output {inference_idx}  {self.llm_output}")
         output = S2Output()
 
         if re.fullmatch(r'\s*STOP[.!。！]?\s*', self.llm_output, flags=re.IGNORECASE):
@@ -197,7 +216,11 @@ class InternVLAN1Net(PreTrainedModel):
             output.output_latent = self.memory_latents
             coordinates = re.fullmatch(r'\s*(\d+)\s+(\d+)\s*', self.llm_output)
             if coordinates:
+                self._subinstruction_handoff.record_coordinate(self.memory_latents)
                 output.output_pixel = np.array([int(coordinates[2]), int(coordinates[1])])
+                if frame is not None:
+                    with self._history_lock:
+                        self._visual_history.set_anchor(frame)
         return output
 
     def s1_step_latent(self, rgb, depth, latent):

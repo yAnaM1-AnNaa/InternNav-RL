@@ -129,13 +129,13 @@ class InternVLAN1Agent(Agent):
         )
         return intrinsic_matrix
 
-    def _infer_plan(self, rgb, depth, pose, instruction, index):
+    def _infer_plan(self, rgb, depth, pose, instruction, index, frame):
         stream = torch.cuda.Stream(device=self.device) if self.device.type == 'cuda' else None
         if stream is not None:
             stream.wait_stream(torch.cuda.default_stream(self.device))
         with torch.cuda.stream(stream) if stream is not None else nullcontext():
             try:
-                plan = self.policy.s2_step(rgb, depth, pose, instruction, self.camera_intrinsic)
+                plan = self.policy.s2_step(rgb, depth, pose, instruction, self.camera_intrinsic, frame=frame)
             finally:
                 if stream is not None:
                     stream.synchronize()
@@ -163,14 +163,15 @@ class InternVLAN1Agent(Agent):
         instruction = obs['instruction']
         pose = np.array([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]])
 
-        submitted = False
         if self.should_infer_s2(mode):
+            # Reserve the frame before another observation can enter the timeline.
+            frame = self.policy.capture_s2_frame(rgb)
             submitted = self._planner.submit(
-                self._infer_plan, rgb.copy(), depth.copy(), pose.copy(), instruction, self.episode_step
+                self._infer_plan, rgb.copy(), depth.copy(), pose.copy(), instruction, self.episode_step, frame
             )
             if submitted:
                 self._last_s2_step = self.episode_step
-        if not submitted:
+        else:
             self.policy.step_no_infer(rgb, depth, pose)
 
         try:

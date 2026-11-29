@@ -20,6 +20,14 @@
 
 
 
+### System 2 memory for multi-step instructions
+
+The first frame that yields pixel coordinates becomes the task anchor. Subsequent planning calls use the anchor, up to four uniformly sampled observations after it, and the current image. A look-down observation can become the anchor. Subinstruction transitions keep the frame timeline and bounded frame-embedding cache; a new task clears both. Exact uniform sampling retains RGB observations on the host for the duration of the task.
+
+Set `INTERNVL_ENABLE_ANCHOR_PREFIX_CACHE=1` to opt in to reusing decoder keys and values through the first anchor image. A change of instruction or anchor invalidates that prefix. The default is off pending deployment validation.
+
+`INTERNVL_SUBINSTRUCTION_HANDOFF` controls which latent initializes the next instruction: `current` (default), `last_coordinate` (the outgoing instruction's last pixel goal, or learned queries when none was produced), or `learned` (reset to learned queries). All modes keep recurrent updates within an instruction.
+
 ## Usage
 ### eval
 

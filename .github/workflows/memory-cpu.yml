@@ -1,0 +1,28 @@
+name: DualVLN memory CPU tests
+on:
+  push:
+    branches: [multi-step-instructions, feature/multistep-visual-memory]
+    paths:
+      - 'internnav/**'
+      - 'tests/unit_test/**'
+      - '.github/workflows/memory-cpu.yml'
+permissions:
+  contents: read
+jobs:
+  cpu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      HF_HUB_OFFLINE: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - name: Install CPU test dependencies
+        run: |
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.5.1 torchvision==0.20.1
+          python -m pip install transformers==4.51.0 diffusers==0.33.1 'numpy<2' pillow flask pytest
+      - name: Check navigation memory and scheduling
+        run: python -m pytest -q tests/unit_test/test_*latent*.py tests/unit_test/test_visual_history.py tests/unit_test/test_frame_embedding_cache.py
