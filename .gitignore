@@ -3,7 +3,7 @@ assets/realworld_sample_data
 __pycache__/
 *.py[cod]
 *$py.class
-
+*/gpuhome/
 # C extensions
 *.so
 
@@ -129,7 +129,6 @@ docs/en/_build
 
 # default value for marcos.py
 internutopia/default_config.py
-data
 kujiale_data
 interiornav_data
 images/
@@ -153,3 +152,6 @@ checkpoints
 internnav/model/basemodel/LongCLIP/
 .gradio/
 result/
+data/*
+!data/eval_instructions.yaml
+test_data/

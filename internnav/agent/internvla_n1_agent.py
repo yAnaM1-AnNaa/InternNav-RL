@@ -1,7 +1,7 @@
 import copy
 import os
 import threading
-import time
+from contextlib import nullcontext
 
 import cv2
 import imageio
@@ -16,6 +16,10 @@ from internnav.configs.model.base_encoders import ModelCfg
 from internnav.model import get_config, get_policy
 from internnav.model.utils.misc import set_random_seed
 from internnav.model.utils.vln_utils import S1Input, S1Output, S2Input, S2Output
+
+
+from internnav.model.basemodel.internvla_n1.planning_memory import isaac_planar_pose
+from internnav.utils.latent_planner import LatestLatentPlanner
 
 
 @Agent.register('internvla_n1')
@@ -64,16 +68,9 @@ class InternVLAN1Agent(Agent):
         self.s2_output = S2Output()
         self.s1_output = S1Output()
 
-        # Thread management
-        self.s2_thread = None
-
-        # Thread locks
-        self.s2_input_lock = threading.Lock()
-        self.s2_output_lock = threading.Lock()
-        self.s2_agent_lock = threading.Lock()
-
-        # Start S2 thread
-        self._start_s2_thread()
+        self._planner = LatestLatentPlanner()
+        self._step_lock = threading.Lock()
+        self._last_s2_step = -self.sys2_max_forward_step
 
         # vis debug
         self.vis_debug = vln_sensor_config['vis_debug']
@@ -84,8 +81,13 @@ class InternVLAN1Agent(Agent):
             self.fps_writer2 = imageio.get_writer(f"{self.debug_path}/fps_{self.episode_idx}_dp.mp4", fps=5)
             self.output_pixel = None
 
-    def reset(self, reset_index=None):
-        '''reset_index: [0]'''
+    def reset(self, reset_index=None, *, preserve_memory=False):
+        with self._step_lock:
+            self._planner.reset()
+            self._reset_state(reset_index, preserve_memory=preserve_memory)
+
+    def _reset_state(self, reset_index=None, *, preserve_memory=False):
+        self._last_s2_step = -self.sys2_max_forward_step
         if reset_index is not None:
             self.episode_idx += 1
             if self.vis_debug:
@@ -95,11 +97,10 @@ class InternVLAN1Agent(Agent):
             self.episode_idx = -1
 
         self.episode_step = 0
+        self.look_down = False
         self.s1_input = S1Input()
-        with self.s2_input_lock:
-            self.s2_input = S2Input()
-        with self.s2_output_lock:
-            self.s2_output = S2Output()
+        self.s2_input = S2Input()
+        self.s2_output = S2Output()
         self.s1_output = S1Output()
 
         # for async dual sys
@@ -109,8 +110,7 @@ class InternVLAN1Agent(Agent):
         self.sys1_infer_times = 0
 
         # Reset s2 agent
-        with self.s2_agent_lock:
-            self.policy.reset()
+        self.policy.reset(preserve_memory=preserve_memory)
 
         if self.vis_debug:
             self.fps_writer = imageio.get_writer(f"{self.debug_path}/fps_{self.episode_idx}.mp4", fps=5)
@@ -130,246 +130,109 @@ class InternVLAN1Agent(Agent):
         )
         return intrinsic_matrix
 
-    def _start_s2_thread(self):
-        def s2_thread_func():
-            while True:
-                # Check if inference is needed
-                should_infer = self.s2_input.should_infer
-                if should_infer:
-                    with self.s2_input_lock:
-                        self.s2_input.should_infer = False
-                        s2_infer_idx = self.s2_input.idx
-                else:
-                    time.sleep(0.5)  # Sleep briefly if inference is not needed
-                    continue
-
-                # # Check if currently inferring
-                # if self.mode == "sync":
-                #     if not self.s2_output.is_infering:
-                #         with self.s2_output_lock:
-                #             self.s2_output.is_infering = True
-                #     else:
-                #         time.sleep(0.5)  # Sleep briefly if already inferring
-                #         continue
-
-                # Execute inference
-                success = True
-                try:
-                    with self.s2_agent_lock:
-                        current_s2_output = self.policy.s2_step(
-                            self.s2_input.rgb,
-                            self.s2_input.depth,
-                            self.s2_input.pose,
-                            self.s2_input.instruction,
-                            self.camera_intrinsic,
-                            self.s2_input.look_down,
-                        )
-                except Exception as e:
-                    print(f"s2 infer error: {e}")
-                    self.s2_output.is_infering = False
-                    self.policy.reset()
-                    success = False
-                if not success:
-                    try:
-                        current_s2_output = self.policy.s2_step(
-                            self.s2_input.rgb,
-                            self.s2_input.depth,
-                            self.s2_input.pose,
-                            self.s2_input.instruction,
-                            self.camera_intrinsic,
-                            False,
-                        )
-                    except Exception as e:
-                        print(f"s2 infer error: {e}")
-                        self.s2_output.is_infering = False
-                        self.policy.reset()
-                        self.s2_output.output_pixel = None
-                        self.s2_output.output_action = [0]  # finish the inference
-                        self.s2_output.output_latent = None
-                        continue
-
-                print("s2 infer finish!!")
-                # Update output state
-                with self.s2_output_lock:
-                    print("get s2 output lock")
-                    # S2 output
-
-                    self.s2_output.output_pixel = current_s2_output.output_pixel
-                    self.s2_output.output_action = current_s2_output.output_action
-                    self.s2_output.output_latent = current_s2_output.output_latent
-                    self.s2_output.idx = s2_infer_idx
-                    self.s2_output.rgb_memory = self.s2_input.rgb
-                    self.s2_output.depth_memory = self.s2_input.depth
-                    self.s2_output.is_infering = False
-                time.sleep(0.01)  # Sleep briefly after completing inference
-
-        self.s2_thread = threading.Thread(target=s2_thread_func)
-        self.s2_thread.daemon = True
-        self.s2_thread.start()
+    def _infer_plan(self, rgb, depth, pose, instruction, index, frame):
+        stream = getattr(self, '_s2_stream', None)
+        if stream is None and self.device.type == 'cuda':
+            stream = torch.cuda.Stream(device=self.device)
+            self._s2_stream = stream
+        with torch.cuda.stream(stream) if stream is not None else nullcontext():
+            try:
+                plan = self.policy.s2_step(rgb, depth, pose, instruction, self.camera_intrinsic, frame=frame)
+            finally:
+                if stream is not None:
+                    stream.synchronize()
+        plan.idx = index
+        plan.rgb_memory = rgb
+        plan.depth_memory = depth
+        return plan
 
     def should_infer_s2(self, mode="partial_async"):
-        """Function: Enables the sys2 inference thread depending on the mode.
-        mode: just support 2 modes: "sync" and "partial_async".
-        "sync": Synchronous mode (navdp_version >= 0.0), Sys1 and Sys2 execute in a sequential inference chain.
-        "partial_async": Asynchronous mode (navdp_version > 0.0, e.g., 0.1),
-                         Sys2 performs a single inference, while Sys1 performs multiple inference cycles.
-        """
-        if self.episode_step == 0:
-            return True
-
-        if self.s2_output.is_infering:
-            return False
-
-        # 1. Synchronous mode: infer S2 every frame to provide to S1 for execution
-        if mode == "sync":
-            if self.s2_output.output_action is None:
-                return True
-            else:
-                return False
-        # 2. Partial async mode: S2 infers 1 frame while S1 executes multi frames
-        if mode == "partial_async":
-            if self.dual_forward_step >= self.sys2_max_forward_step:
-                return True
-            if (
-                self.s2_output.output_action is None
-                and self.s2_output.output_pixel is None
-                and self.s2_output.output_latent is None
-            ):
-                # This normally only occurs when output is discrete action and discrete action has been fully executed
-                return True
-            return False
-        raise ValueError("Invalid mode: {}".format(mode))
+        if mode not in ('sync', 'partial_async'):
+            raise ValueError(f'Invalid mode: {mode}')
+        gap = 1 if mode == 'sync' else self.sys2_max_forward_step
+        return self._planner.can_submit and self.episode_step - self._last_s2_step >= gap
 
     def step(self, obs):
+        with self._step_lock:
+            return self._step(obs)
+
+    def _step(self, obs):
         mode = self.mode  # 'sync', 'partial_async'
 
         obs = obs[0]  # do not support batch_env currently?
         rgb = obs['rgb']
         depth = obs['depth']
         instruction = obs['instruction']
-        pose = np.array([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]])
+        pose = isaac_planar_pose(obs.get('globalgps'), obs.get('globalrotation'))
 
-        # S2 inference is done in a separate thread
-        if self.should_infer_s2(mode) or self.look_down:  # The look down frame must be inferred
-            print(f"======== Infer S2 at step {self.episode_step}========")
-            with self.s2_input_lock:
-                self.s2_input.idx = self.episode_step
-                self.s2_input.rgb = rgb
-                self.s2_input.depth = depth
-                self.s2_input.pose = pose
-                self.s2_input.instruction = instruction
-                self.s2_input.should_infer = True
-                self.s2_input.look_down = self.look_down
-                self.s2_output.is_infering = True  # for async
-
-            self.dual_forward_step = 0
+        had_result = self._planner.has_result
+        submitted = False
+        if self.should_infer_s2(mode):
+            # Reserve the frame before another observation can enter the timeline.
+            frame = self.policy.capture_s2_frame(rgb, pose=pose)
+            submitted = self._planner.submit(
+                self._infer_plan, rgb.copy(), depth.copy(), pose, instruction, self.episode_step, frame
+            )
+            if submitted:
+                self._last_s2_step = self.episode_step
         else:
-            # Even if this frame doesn't do s2 inference, rgb needs to be provided to ensure history is correct
             self.policy.step_no_infer(rgb, depth, pose)
-        # S1 inference is done in the main thread
-        while self.s2_output.is_infering:
-            time.sleep(0.5)
 
-        while not self.s2_output.validate():
-            time.sleep(0.2)
+        # Cold start at the beginning of each task step (after __init__ or reset):
+        # stand still for one step while S2 computes the initial latent in the background.
+        if mode != 'sync' and not had_result and submitted:
+            self.episode_step += 1
+            return [{'action': [-1], 'ideal_flag': True}]
 
-        output = {}
-        # Simple branch:
-        # 1. If S2 output is full discrete actions, don't execute S1 and return directly
-        print('===============', self.s2_output.output_action, '=================')
-        if self.s2_output.output_action is not None:
-            output['action'] = [self.s2_output.output_action[0]]
+        try:
+            generation, plan = self._planner.take(wait_idle=(mode == 'sync'))
+        except RuntimeError:
+            self._last_s2_step = -self.sys2_max_forward_step
+            raise
+        if plan is None:
+            return [{'action': [0], 'ideal_flag': True}]
+        self.s2_output = plan
+        self.output_pixel = copy.deepcopy(plan.output_pixel)
+        self.look_down = False
+        use_async_s1 = mode != 'sync' or 'async' in getattr(
+            getattr(self.policy, 'model', None), 'get_system1_type', lambda: ''
+        )()
+        if use_async_s1:
+            processed_pixel_rgb = (
+                np.array(Image.fromarray(plan.rgb_memory).resize((224, 224))) / 255.0
+            )
+            processed_pixel_depth = (
+                np.array(Image.fromarray(plan.depth_memory[:, :, 0]).resize((224, 224))) * 10.0
+            )
+            processed_pixel_depth[processed_pixel_depth > self.sys1_depth_threshold] = self.sys1_depth_threshold
 
-            with self.s2_output_lock:
-                self.s2_output.output_action = self.s2_output.output_action[1:]
-                if self.s2_output.output_action == []:
-                    self.s2_output.output_action = None
-            if output['action'][0] == 5:
-                self.look_down = True
-                # Clear action list when looking down
-                with self.s2_output_lock:
-                    self.s2_output.output_action = None
-                    self.s2_output.output_pixel = None
-                    self.s2_output.output_latent = None
-                output['action'] = [-1]
-                self.sys1_infer_times = 0
-            else:
-                self.look_down = False
-                if self.sys1_infer_times > 0:
-                    self.dual_forward_step += 1
+            processed_rgb = np.array(Image.fromarray(rgb).resize((224, 224))) / 255.0
+            processed_depth = (
+                np.array(Image.fromarray(depth[:, :, 0]).resize((224, 224))) * 10.0
+            )  # should be 0-10m
+            processed_depth[processed_depth > self.sys1_depth_threshold] = self.sys1_depth_threshold
 
+            rgbs = (
+                torch.stack([torch.from_numpy(processed_pixel_rgb), torch.from_numpy(processed_rgb)])
+                .unsqueeze(0)
+                .to(self.device)
+            )  # [1, 2, 224, 224, 3]
+            depths = (
+                torch.stack([torch.from_numpy(processed_pixel_depth), torch.from_numpy(processed_depth)])
+                .unsqueeze(0)
+                .unsqueeze(-1)
+                .to(self.device)
+            )  # [1, 2, 224, 224, 1]
+            self.s1_output = self.policy.s1_step_latent(rgbs, depths, plan.output_latent)
         else:
-            self.look_down = False
-            # 2. If output is in latent form, execute latent S1
-            if self.s2_output.output_latent is not None:
-                self.output_pixel = copy.deepcopy(self.s2_output.output_pixel)
-                print(self.output_pixel)
+            self.s1_output = self.policy.s1_step_latent(rgb, depth * 10000.0, plan.output_latent)
 
-                if mode != 'sync':
-                    processed_pixel_rgb = (
-                        np.array(Image.fromarray(self.s2_output.rgb_memory).resize((224, 224))) / 255.0
-                    )
-                    processed_pixel_depth = (
-                        np.array(Image.fromarray(self.s2_output.depth_memory[:, :, 0]).resize((224, 224))) * 10.0
-                    )
-                    processed_pixel_depth[processed_pixel_depth > self.sys1_depth_threshold] = self.sys1_depth_threshold
-
-                    processed_rgb = np.array(Image.fromarray(rgb).resize((224, 224))) / 255.0
-                    processed_depth = (
-                        np.array(Image.fromarray(depth[:, :, 0]).resize((224, 224))) * 10.0
-                    )  # should be 0-10m
-                    processed_depth[processed_depth > self.sys1_depth_threshold] = self.sys1_depth_threshold
-
-                    rgbs = (
-                        torch.stack([torch.from_numpy(processed_pixel_rgb), torch.from_numpy(processed_rgb)])
-                        .unsqueeze(0)
-                        .to(self.device)
-                    )  # [1, 2, 224, 224, 3]
-                    depths = (
-                        torch.stack([torch.from_numpy(processed_pixel_depth), torch.from_numpy(processed_depth)])
-                        .unsqueeze(0)
-                        .unsqueeze(-1)
-                        .to(self.device)
-                    )  # [1, 2, 224, 224, 1]
-                    self.s1_output = self.policy.s1_step_latent(rgbs, depths, self.s2_output.output_latent)
-                else:
-                    self.s1_output = self.policy.s1_step_latent(rgb, depth * 10000.0, self.s2_output.output_latent)
-
-            else:
-                assert False, f"S2 output should be either action or latent, but got neither!  {self.s2_output}"
-
-            if self.s1_output.idx == []:
-                output['action'] = [-1]
-            else:
-                output['action'] = [self.s1_output.idx[0]]
-            with self.s2_output_lock:
-                if len(self.s1_output.idx) > 1:
-                    self.s2_output.output_action = self.s1_output.idx[1:]
-                    if self.s2_output.output_action == []:
-                        self.s2_output.output_action = None
-                else:
-                    self.s2_output.output_action = None
-
-                self.s2_output.output_pixel = None  # TODO: now just for visulization
-                if mode == 'sync':
-                    self.s2_output.output_latent = None
-                else:
-                    # already reach the pixel-goal
-                    if len(self.s1_output.idx) < self.sys1_forward_step:
-                        all_step_ = len(self.s1_output.idx) + self.dual_forward_step
-                        if all_step_ < self.sys2_max_forward_step:
-                            self.dual_forward_step = self.sys2_max_forward_step - len(self.s1_output.idx)
-
-                    self.sys1_infer_times += 1
-                    self.dual_forward_step += 1
-
-                    if self.dual_forward_step > self.sys2_max_forward_step:
-                        print("!!!!!!!!!!!!")
-                        print("ERR: self.dual_forward_step ", self.dual_forward_step, " > ", self.sys2_max_forward_step)
-                        print("Potential reason: sys1 infers empty trajectory list []")
-                        print("!!!!!!!!!!!!")
-
-        print('Output discretized traj:', output['action'], self.dual_forward_step)
+        if not self._planner.is_current(generation):
+            return [{'action': [0], 'ideal_flag': True}]
+        # Execute a short prefix, then replan from the next observation.
+        output = {'action': self.s1_output.idx[:1] or [-1]}
+        self.sys1_infer_times += 1
+        self.dual_forward_step = self.episode_step - self._last_s2_step
 
         # Visualization
         if self.vis_debug:
