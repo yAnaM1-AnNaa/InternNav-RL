@@ -25,7 +25,7 @@ PAIR_PATTERN = r"([1-9][0-9]*):(red|yellow|blue)"
 REPLY_PATTERN = re.compile(rf"{PAIR_PATTERN}(?:-{PAIR_PATTERN})*")
 COLOR_RISK = {"red": "high", "yellow": "mid", "blue": "low"}
 PROMPT = (
-    "本数据集用于评估室外自动导航任务的行走风险等级。本图来自{domain}步行场景，"
+    "本数据集用于评估{domain}自动导航任务的行走风险等级。本图来自{domain}步行场景，"
     "图中有{n1}个编号区域。请用red-yellow-blue分别代表high-mid-low risk。"
     "务必以\"{region_index}:{region_risk}\"的形式返回你对每块区域的风险评级。"
     "你的输出格式必须严格为\"{region_index}:{region_risk}-{region_index}:{region_risk}-...-{region_index}:{region_risk}\"，"

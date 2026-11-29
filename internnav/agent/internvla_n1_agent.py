@@ -131,9 +131,10 @@ class InternVLAN1Agent(Agent):
         return intrinsic_matrix
 
     def _infer_plan(self, rgb, depth, pose, instruction, index, frame):
-        stream = torch.cuda.Stream(device=self.device) if self.device.type == 'cuda' else None
-        if stream is not None:
-            stream.wait_stream(torch.cuda.default_stream(self.device))
+        stream = getattr(self, '_s2_stream', None)
+        if stream is None and self.device.type == 'cuda':
+            stream = torch.cuda.Stream(device=self.device)
+            self._s2_stream = stream
         with torch.cuda.stream(stream) if stream is not None else nullcontext():
             try:
                 plan = self.policy.s2_step(rgb, depth, pose, instruction, self.camera_intrinsic, frame=frame)
@@ -149,7 +150,7 @@ class InternVLAN1Agent(Agent):
         if mode not in ('sync', 'partial_async'):
             raise ValueError(f'Invalid mode: {mode}')
         gap = 1 if mode == 'sync' else self.sys2_max_forward_step
-        return not self._planner.busy and self.episode_step - self._last_s2_step >= gap
+        return self._planner.can_submit and self.episode_step - self._last_s2_step >= gap
 
     def step(self, obs):
         with self._step_lock:
@@ -164,6 +165,8 @@ class InternVLAN1Agent(Agent):
         instruction = obs['instruction']
         pose = isaac_planar_pose(obs.get('globalgps'), obs.get('globalrotation'))
 
+        had_result = self._planner.has_result
+        submitted = False
         if self.should_infer_s2(mode):
             # Reserve the frame before another observation can enter the timeline.
             frame = self.policy.capture_s2_frame(rgb, pose=pose)
@@ -175,8 +178,14 @@ class InternVLAN1Agent(Agent):
         else:
             self.policy.step_no_infer(rgb, depth, pose)
 
+        # Cold start at the beginning of each task step (after __init__ or reset):
+        # stand still for one step while S2 computes the initial latent in the background.
+        if mode != 'sync' and not had_result and submitted:
+            self.episode_step += 1
+            return [{'action': [-1], 'ideal_flag': True}]
+
         try:
-            generation, plan = self._planner.take()
+            generation, plan = self._planner.take(wait_idle=(mode == 'sync'))
         except RuntimeError:
             self._last_s2_step = -self.sys2_max_forward_step
             raise
@@ -185,7 +194,10 @@ class InternVLAN1Agent(Agent):
         self.s2_output = plan
         self.output_pixel = copy.deepcopy(plan.output_pixel)
         self.look_down = False
-        if mode != 'sync':
+        use_async_s1 = mode != 'sync' or 'async' in getattr(
+            getattr(self.policy, 'model', None), 'get_system1_type', lambda: ''
+        )()
+        if use_async_s1:
             processed_pixel_rgb = (
                 np.array(Image.fromarray(plan.rgb_memory).resize((224, 224))) / 255.0
             )

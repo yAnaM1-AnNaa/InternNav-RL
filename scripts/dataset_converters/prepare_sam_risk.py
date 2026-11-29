@@ -8,7 +8,6 @@ import os
 import tempfile
 from collections import Counter
 from pathlib import Path
-from types import SimpleNamespace
 
 FORMAT = "internnav-sam-risk-v2"
 LEVELS = ("low", "medium", "high", "unknown")
@@ -20,6 +19,27 @@ def json_text(value):
 
 def digest(value):
     return hashlib.sha256(value).hexdigest()
+
+
+def frame_key(image):
+    rgb = image.convert("RGB")
+    header = f"RGB:{rgb.width}x{rgb.height}:".encode("ascii")
+    return hashlib.sha256(header + rgb.tobytes()).hexdigest()
+
+
+def load_sam_generator(checkpoint, device):
+    from transformers import SamImageProcessor, SamModel
+    from transformers.pipelines import MaskGenerationPipeline
+
+    path = Path(checkpoint)
+    if not path.is_dir():
+        raise FileNotFoundError(path)
+    model = SamModel.from_pretrained(path, local_files_only=True).eval()
+    vision = model.config.vision_config
+    if (vision.hidden_size, vision.num_hidden_layers) != (768, 12):
+        raise ValueError("Expected a SAM ViT-B vision encoder.")
+    processor = SamImageProcessor.from_pretrained(path, local_files_only=True)
+    return MaskGenerationPipeline(model=model, image_processor=processor, device=device, framework="pt")
 
 
 def file_digest(path):
@@ -226,10 +246,8 @@ def segment(args, rows, stage, signature):
     import numpy as np
     import torch
     from PIL import Image, ImageOps
-    from internnav.model.utils.sam_regions import SamRegionGuide, frame_key
 
-    settings = SimpleNamespace(sam_checkpoint=args.checkpoint, sam_robot=args.robot)
-    generator = SamRegionGuide.configured(settings, torch.device(args.device)).generator
+    generator = load_sam_generator(args.checkpoint, torch.device(args.device))
     for folder in ("original", "rgb", "marked", "masks", "region_map", "jobs"):
         (stage / folder).mkdir()
     counts = Counter(frames=0, requests=0, regions=0)

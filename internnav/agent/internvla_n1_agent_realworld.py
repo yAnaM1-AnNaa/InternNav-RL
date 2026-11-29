@@ -162,10 +162,11 @@ class InternVLAN1AsyncAgent:
         return linear_vel, angular_vel
 
     def _infer_plan(self, rgb, depth, pose, instruction, intrinsic, look_down, frame):
-        # Separate CUDA streams allow the independent S1/S2 paths to overlap.
-        stream = torch.cuda.Stream(device=self.device) if self.device.type == 'cuda' else None
-        if stream is not None:
-            stream.wait_stream(torch.cuda.default_stream(self.device))
+        # Separate CUDA stream allows the independent S1/S2 paths to overlap.
+        stream = getattr(self, '_s2_stream', None)
+        if stream is None and self.device.type == 'cuda':
+            stream = torch.cuda.Stream(device=self.device)
+            self._s2_stream = stream
         with torch.cuda.stream(stream) if stream is not None else nullcontext():
             try:
                 action, latent, pixel = self.step_s2(rgb, depth, pose, instruction, intrinsic, look_down, frame=frame)
@@ -186,9 +187,37 @@ class InternVLAN1AsyncAgent:
             return self._step(rgb, depth, pose, instruction, intrinsic, look_down)
 
     def _step(self, rgb, depth, pose, instruction, intrinsic, look_down):
+        if look_down:
+            # Wait for any prior S2 turn so look_down builds on the latest conversation/output.
+            self._planner.wait_idle()
+
+        # Cold start at the beginning of each task step (after __init__ or reset):
+        # trigger the initial S2 inference in the background and hold still until
+        # the first latent (or STOP/error) is ready, without polling duplicate frames
+        # into visual history or advancing the step gap counter.
+        if not look_down and not self._planner.has_result:
+            if self._planner.can_submit:
+                self._observation_idx += 1
+                frame = self._capture_s2_frame(rgb, look_down, pose=pose)
+                submitted = self._planner.submit(
+                    self._infer_plan,
+                    rgb.copy(),
+                    depth.copy(),
+                    copy.deepcopy(pose),
+                    instruction,
+                    copy.deepcopy(intrinsic),
+                    look_down,
+                    frame,
+                )
+                if submitted:
+                    self.last_s2_idx = self._observation_idx
+                else:
+                    self._save_frame(frame)
+            return S2Output(output_action=[-1])
+
         self._observation_idx += 1
         due = self._observation_idx - self.last_s2_idx > self.PLAN_STEP_GAP
-        if (due or look_down) and not self._planner.busy:
+        if (due or look_down) and self._planner.can_submit:
             # Reserve the frame before another observation can enter the timeline.
             frame = self._capture_s2_frame(rgb, look_down, pose=pose)
             submitted = self._planner.submit(
@@ -209,7 +238,7 @@ class InternVLAN1AsyncAgent:
             self.step_no_infer(rgb, depth, pose)
 
         try:
-            generation, plan = self._planner.take()
+            generation, plan = self._planner.take(wait_idle=look_down)
         except RuntimeError:
             self.last_s2_idx = float('-inf')
             raise

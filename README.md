@@ -74,20 +74,20 @@ Isaac Sim VLN-PE eval (val_unseen, `internnav-ms` env), run through a watchdog.
 Isaac Sim 4.5 occasionally hangs while rendering; when the log is idle for 900 s the watchdog
 restarts the eval from the unfinished episode, and skips an episode that hangs twice.
 
-Foreground (in a terminal or tmux; Ctrl+C stops the watchdog and the eval):
+Foreground (in a terminal or tmux; Ctrl+C stops the watchdog and the eval; set `DATA_ROOT` first):
 
 ```bash
-cd /root/rivermind-data/InternNav-RL
-bash /root/rivermind-data/tools/eval_watchdog_rl.sh \
+cd "$DATA_ROOT/InternNav-RL"
+bash "$DATA_ROOT/tools/eval_watchdog_rl.sh" \
   scripts/eval/configs/h1_internvla_n1_async_cfg.py test_n1 900
 ```
 
 Background (keeps running after the terminal closes):
 
 ```bash
-cd /root/rivermind-data/InternNav-RL
+cd "$DATA_ROOT/InternNav-RL"
 mkdir -p logs/test_n1
-setsid nohup /root/rivermind-data/tools/eval_watchdog_rl.sh \
+setsid nohup "$DATA_ROOT/tools/eval_watchdog_rl.sh" \
   scripts/eval/configs/h1_internvla_n1_async_cfg.py test_n1 900 \
   > logs/test_n1/watchdog_stdout.log 2>&1 < /dev/null &
 ```

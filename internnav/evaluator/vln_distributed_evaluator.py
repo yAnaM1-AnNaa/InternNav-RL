@@ -371,7 +371,7 @@ class VLNDistributedEvaluator(DistributedEvaluator):
                     if info is None or 'rgb' not in ob or ob['fail_reason']:
                         continue
                     task = self.instruction_tasks[env_id]
-                    if task is not None and not task.completed:
+                    if self.runner_status[env_id] == runner_status_code.NORMAL and task is not None and not task.completed:
                         ob['instruction'] = task.instruction()
                     self.visualize_util.save_observation(
                         trajectory_id=self.now_path_key(info), obs=ob, action=act[self.robot_name]

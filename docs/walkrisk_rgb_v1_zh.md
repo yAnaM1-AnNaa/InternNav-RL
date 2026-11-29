@@ -1,6 +1,6 @@
 # WalkRisk-RGB v1 室内外步行区域风险数据集
 
-杭州持久盘上的数据集根目录为 `/root/rivermind-data/WalkRisk-RGB`。从 `rgb/` 找原图，从 `annotations.json` 找该图的区域和预测等级，从 `risk_maps/overlays/` 看预测落在哪些像素上。SAM ViT-B 负责分区，本地 Qwen3.5-9B 结合画面与底盘描述评级，颜色在评级完成后生成。所有预测均为伪标签，当前发布的底盘条件是在人行区域行驶的小型轮式机器人。Go2 提供相机输出规格，轮式底盘提供可通行性判据。若改为评价四足 Go2 跨台阶的能力，应另设底盘条件，并做独立人工验证。
+杭州持久盘上的数据集根目录为 `$DATA_ROOT/WalkRisk-RGB`。从 `rgb/` 找原图，从 `annotations.json` 找该图的区域和预测等级，从 `risk_maps/overlays/` 看预测落在哪些像素上。SAM ViT-B 负责分区，本地 Qwen3.5-9B 结合画面与底盘描述评级，颜色在评级完成后生成。所有预测均为伪标签，当前发布的底盘条件是在人行区域行驶的小型轮式机器人。Go2 提供相机输出规格，轮式底盘提供可通行性判据。若改为评价四足 Go2 跨台阶的能力，应另设底盘条件，并做独立人工验证。
 
 ## 数据与划分
 
@@ -60,9 +60,9 @@ SAM 已生成 4,323 个非零区域、595 个分组。室内 1,876 区，室外 
 下面命令复用已部署环境和权重。先进入项目。对于当前已经准备好的数据，重新执行第一条 Python 命令会核对传感器视图的摘要。
 
 ```bash
-cd /root/rivermind-data/InternNav-RL
-data=/root/rivermind-data/WalkRisk-RGB
-sensor_python=/root/rivermind-data/venvs/dualvln-memory/bin/python
+cd "$DATA_ROOT/InternNav-RL"
+data="$DATA_ROOT/WalkRisk-RGB"
+sensor_python="$DATA_ROOT/venvs/dualvln-memory/bin/python"
 label_python="$data/vllm/.venv/bin/python"
 "$sensor_python" -m scripts.dataset_converters.walkrisk_sensor_views --root "$data"
 ```
@@ -70,7 +70,7 @@ label_python="$data/vllm/.venv/bin/python"
 服务仅绑定本机。如果 `/v1/models` 已列出 `Qwen3.5-9B`，可直接继续标注。服务未运行时，用下面的启动脚本在单独终端启动，等待健康检查通过。
 
 ```bash
-bash /root/rivermind-data/WalkRisk-RGB/vllm/start.sh
+bash "$DATA_ROOT/WalkRisk-RGB/vllm/start.sh"
 ```
 
 回到上面定义了 `data`、`sensor_python` 和 `label_python` 的终端。首次可只处理一组，再执行完整批次。已完成的分组会跳过，`--limit 1` 的单位是一组。
@@ -91,13 +91,13 @@ revision=$(sha256sum "$data/vllm/models/Qwen3.5-9B/model.safetensors.index.json"
 复用两份现有清单和 SAM ViT-B 权重。如需对照原始构建，在新目录运行，保留原实验的底盘描述和参数。
 
 ```bash
-cd /root/rivermind-data/InternNav-RL
-data=/root/rivermind-data/WalkRisk-RGB
-sam_python=/root/rivermind-data/venvs/dualvln-memory/bin/python
+cd "$DATA_ROOT/InternNav-RL"
+data="$DATA_ROOT/WalkRisk-RGB"
+sam_python="$DATA_ROOT/venvs/dualvln-memory/bin/python"
 robot=$("$sam_python" -c 'import json,sys; print(json.load(open(sys.argv[1]))["robot"])' "$data/bundle/bundle.json")
 "$sam_python" -m scripts.dataset_converters.prepare_sam_risk \
   --manifest "$data/sources/office-72/manifest.jsonl" --manifest "$data/sources/outdoor-input/manifest.jsonl" \
-  --checkpoint /root/rivermind-data/models/sam-vit-base --output "$data/rebuild/bundle" \
+  --checkpoint "$DATA_ROOT/models/sam-vit-base" --output "$data/rebuild/bundle" \
   --target-hfov-deg 69 --target-vfov-deg 42 --max-side 640 --points-per-side 32 --robot "$robot"
 ```
 

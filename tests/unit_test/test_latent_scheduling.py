@@ -185,6 +185,27 @@ class PlannerTests(unittest.TestCase):
         planner.publish(1, plan(2))
         self.assertEqual(planner.take()[1].output_latent[0, 0, 0], 2)
 
+    def test_take_wait_idle_waits_for_inflight_worker_instead_of_reusing_active(self):
+        planner = LatestLatentPlanner()
+        started, release = threading.Event(), threading.Event()
+        planner.publish(0, plan(1))
+        self.assertEqual(planner.take()[1].output_latent[0, 0, 0], 1)
+
+        def infer():
+            started.set()
+            self.assertTrue(release.wait(3))
+            return plan(2)
+
+        self.assertTrue(planner.submit(infer))
+        self.assertTrue(started.wait(3))
+        with ThreadPoolExecutor(1) as executor:
+            taking = executor.submit(planner.take, wait_idle=True)
+            time.sleep(0.05)
+            self.assertFalse(taking.done())
+            release.set()
+            _, latest = taking.result(3)
+        self.assertEqual(latest.output_latent[0, 0, 0], 2)
+
 
 class AgentTests(unittest.TestCase):
     def test_s1_keeps_plan_until_finished_then_uses_newest_with_matching_frame(self):
@@ -231,8 +252,13 @@ class AgentTests(unittest.TestCase):
     def test_initial_plan_is_generated_without_pixel_goal(self):
         agent = make_agent()
         agent.last_s2_idx = -100
-        agent.PLAN_STEP_GAP = 0
+        agent.PLAN_STEP_GAP = 4
         agent.step_s2 = Mock(return_value=(None, plan(7).output_latent, None))
+        cold = agent.step(*inputs())
+        self.assertEqual(cold.output_action, [-1])
+        self.assertIsNone(cold.output_trajectory)
+        self.assertEqual(agent.step_s1.call_count, 0)
+        agent._planner.wait_idle()
         result = agent.step(*inputs())
         self.assertIsNotNone(result.output_trajectory)
         self.assertIsNone(result.output_action)
@@ -293,6 +319,255 @@ class AgentTests(unittest.TestCase):
         agent._planner.publish(0, plan(0, stop=True))
         self.assertEqual(agent.step([observation])[0]['action'], [0])
         self.assertEqual(agent.policy.s1_step_latent.call_count, 2)
+
+    def test_simulation_sync_mode_waits_for_each_frame_s2(self):
+        agent = SimAgent.__new__(SimAgent)
+        agent._planner = LatestLatentPlanner()
+        agent._step_lock = threading.Lock()
+        agent.mode = 'sync'
+        agent.device = torch.device('cpu')
+        agent.camera_intrinsic = np.eye(4)
+        agent.episode_step = 0
+        agent._last_s2_step = -8
+        agent.sys2_max_forward_step = 8
+        agent.sys1_depth_threshold = 5
+        agent.sys1_infer_times = 0
+        agent.vis_debug = False
+        seen_latents = []
+
+        def fake_s2(rgb, depth, pose, instruction, intrinsic, frame=None):
+            time.sleep(0.03)
+            return plan(int(rgb[0, 0, 0]))
+
+        def fake_s1(rgbs, depths, latent):
+            seen_latents.append(int(latent[0, 0, 0]))
+            return SimpleNamespace(idx=[1])
+
+        agent.policy = SimpleNamespace(
+            model=SimpleNamespace(get_system1_type=lambda: 'nextdit_async'),
+            capture_s2_frame=Mock(side_effect=lambda rgb, pose=None: SimpleNamespace(frame_id=0)),
+            s2_step=Mock(side_effect=fake_s2),
+            step_no_infer=Mock(),
+            s1_step_latent=Mock(side_effect=fake_s1),
+        )
+        obs1 = {'rgb': inputs(11)[0], 'depth': inputs(11)[1][..., None], 'instruction': 'find chair'}
+        obs2 = {'rgb': inputs(22)[0], 'depth': inputs(22)[1][..., None], 'instruction': 'find chair'}
+        agent.step([obs1])
+        agent.step([obs2])
+        self.assertEqual(seen_latents, [11, 22])
+        self.assertEqual(agent.policy.step_no_infer.call_count, 0)
+        agent._planner.reset()
+
+    def test_simulation_records_s2_frame_before_next_step_no_infer(self):
+        agent = SimAgent.__new__(SimAgent)
+        agent._planner = LatestLatentPlanner()
+        agent._step_lock = threading.Lock()
+        agent.mode = 'partial_async'
+        agent.device = torch.device('cpu')
+        agent.camera_intrinsic = np.eye(4)
+        agent.episode_step = 0
+        agent._last_s2_step = -2
+        agent.sys2_max_forward_step = 2
+        agent.sys1_depth_threshold = 5
+        agent.sys1_infer_times = 0
+        agent.vis_debug = False
+        first = plan(1)
+        first.depth_memory = first.depth_memory[..., None]
+        agent._planner.publish(0, first)
+        order = []
+        started, release = threading.Event(), threading.Event()
+
+        def capture(rgb, pose=None):
+            order.append(('s2_capture', int(rgb[0, 0, 0])))
+            return SimpleNamespace(frame_id=len(order))
+
+        def slow_s2(rgb, depth, pose, instruction, intrinsic, frame=None):
+            started.set()
+            self.assertTrue(release.wait(3))
+            p = plan(int(rgb[0, 0, 0]))
+            p.depth_memory = depth
+            return p
+
+        def record_only(rgb, depth, pose):
+            order.append(('no_infer', int(rgb[0, 0, 0])))
+
+        agent.policy = SimpleNamespace(
+            capture_s2_frame=capture,
+            s2_step=slow_s2,
+            step_no_infer=record_only,
+            s1_step_latent=Mock(return_value=SimpleNamespace(idx=[1])),
+        )
+        obs0 = {'rgb': inputs(10)[0], 'depth': inputs(10)[1][..., None], 'instruction': 'find chair'}
+        obs1 = {'rgb': inputs(20)[0], 'depth': inputs(20)[1][..., None], 'instruction': 'find chair'}
+        try:
+            agent.step([obs0])
+            self.assertTrue(started.wait(3))
+            agent.step([obs1])
+        finally:
+            release.set()
+            agent._planner.reset()
+        self.assertEqual(order, [('s2_capture', 10), ('no_infer', 20)])
+
+    def test_real_records_s2_frame_before_next_step_no_infer(self):
+        agent = make_agent()
+        agent._planner.publish(0, plan(1))
+        agent.last_s2_idx = -100
+        agent.PLAN_STEP_GAP = 4
+        order = []
+        started, release = threading.Event(), threading.Event()
+
+        def capture(rgb, look_down=False, *, pose=None):
+            order.append(('s2_capture', int(rgb[0, 0, 0])))
+            return SimpleNamespace(frame_id=len(order))
+
+        def slow_s2(rgb, depth, pose, instruction, intrinsic, look_down=False, *, frame=None):
+            started.set()
+            self.assertTrue(release.wait(3))
+            return None, plan(int(rgb[0, 0, 0])).output_latent, None
+
+        agent._capture_s2_frame = capture
+        agent.step_s2 = slow_s2
+        agent.step_no_infer = lambda rgb, depth, pose: order.append(('no_infer', int(rgb[0, 0, 0])))
+        try:
+            agent.step(*inputs(10))
+            self.assertTrue(started.wait(3))
+            agent.step(*inputs(20))
+        finally:
+            release.set()
+            agent._planner.reset()
+        self.assertEqual(order, [('s2_capture', 10), ('no_infer', 20)])
+
+    def test_real_look_down_waits_for_busy_s2_and_does_not_pollute_history(self):
+        agent = make_agent()
+        agent._planner.publish(0, plan(1))
+        agent.last_s2_idx = -100
+        agent.PLAN_STEP_GAP = 10
+        started, release = threading.Event(), threading.Event()
+
+        def slow_s2(rgb, depth, pose, instruction, intrinsic, look_down=False, *, frame=None):
+            if not look_down:
+                started.set()
+                self.assertTrue(release.wait(3))
+                return None, plan(2).output_latent, None
+            return None, plan(9).output_latent, [12, 34]
+
+        agent.step_s2 = slow_s2
+        agent.step(*inputs(10))
+        self.assertTrue(started.wait(3))
+        with ThreadPoolExecutor(1) as executor:
+            looking = executor.submit(agent.step, *inputs(30), True)
+            time.sleep(0.05)
+            self.assertFalse(looking.done())
+            release.set()
+            result = looking.result(3)
+        self.assertEqual(result.output_pixel, [12, 34])
+        self.assertEqual(agent.step_s1.call_args.args[0][0, 0, 0], 9)
+        self.assertEqual(agent.step_no_infer.call_count, 0)
+        agent._planner.reset()
+
+    def test_real_cold_start_holds_still_until_first_plan_and_repeats_after_reset(self):
+        agent = make_agent()
+        agent.last_s2_idx = float('-inf')
+        agent.PLAN_STEP_GAP = 4
+        started, release = threading.Event(), threading.Event()
+        s2_calls = 0
+
+        def slow_s2(rgb, depth, pose, instruction, intrinsic, look_down=False, *, frame=None):
+            nonlocal s2_calls
+            s2_calls += 1
+            started.set()
+            self.assertTrue(release.wait(3))
+            return None, plan(int(rgb[0, 0, 0])).output_latent, None
+
+        agent.step_s2 = slow_s2
+        try:
+            first = agent.step(*inputs(10))
+            self.assertEqual(first.output_action, [-1])
+            self.assertTrue(started.wait(3))
+            # While S2 warms up, further polls hold still without spamming history or gap counter.
+            second = agent.step(*inputs(10))
+            self.assertEqual(second.output_action, [-1])
+            self.assertEqual(agent.step_s1.call_count, 0)
+            self.assertEqual(agent.step_no_infer.call_count, 0)
+            self.assertEqual(agent._observation_idx, 1)
+            self.assertEqual(s2_calls, 1)
+            release.set()
+            agent._planner.wait_idle()
+            ready = agent.step(*inputs(11))
+            self.assertIsNotNone(ready.output_trajectory)
+            self.assertEqual(agent.step_s1.call_args.args[0][0, 0, 0], 10)
+            # Resetting for the next task step re-enters cold start cleanly.
+            started.clear()
+            release.clear()
+            agent._planner.reset()
+            agent._observation_idx = 0
+            agent.last_s2_idx = float('-inf')
+            next_cold = agent.step(*inputs(20))
+            self.assertEqual(next_cold.output_action, [-1])
+            self.assertTrue(started.wait(3))
+            self.assertEqual(s2_calls, 2)
+        finally:
+            release.set()
+            agent._planner.reset()
+
+    def test_simulation_cold_start_stands_still_then_waits_for_first_plan(self):
+        agent = SimAgent.__new__(SimAgent)
+        agent._planner = LatestLatentPlanner()
+        agent._step_lock = threading.Lock()
+        agent.mode = 'partial_async'
+        agent.device = torch.device('cpu')
+        agent.camera_intrinsic = np.eye(4)
+        agent.episode_step = 0
+        agent._last_s2_step = -8
+        agent.sys2_max_forward_step = 8
+        agent.sys1_depth_threshold = 5
+        agent.sys1_infer_times = 0
+        agent.vis_debug = False
+        started, release = threading.Event(), threading.Event()
+        seen_latents = []
+
+        def slow_s2(rgb, depth, pose, instruction, intrinsic, frame=None):
+            started.set()
+            self.assertTrue(release.wait(3))
+            p = plan(int(rgb[0, 0, 0]))
+            p.depth_memory = depth
+            return p
+
+        def fake_s1(rgbs, depths, latent):
+            seen_latents.append(int(latent[0, 0, 0]))
+            return SimpleNamespace(idx=[1])
+
+        agent.policy = SimpleNamespace(
+            capture_s2_frame=Mock(side_effect=lambda rgb, pose=None: SimpleNamespace(frame_id=0)),
+            s2_step=slow_s2,
+            step_no_infer=Mock(),
+            s1_step_latent=Mock(side_effect=fake_s1),
+            reset=Mock(),
+        )
+        obs0 = {'rgb': inputs(15)[0], 'depth': inputs(15)[1][..., None], 'instruction': 'find chair'}
+        obs1 = {'rgb': inputs(16)[0], 'depth': inputs(16)[1][..., None], 'instruction': 'find chair'}
+        try:
+            # Step 0 triggers S2 and returns stand_still (-1) without calling S1.
+            self.assertEqual(agent.step([obs0])[0]['action'], [-1])
+            self.assertEqual(agent.policy.s1_step_latent.call_count, 0)
+            self.assertTrue(started.wait(3))
+            # Step 1 waits for Step 0's S2 and then runs S1 with the fresh latent.
+            with ThreadPoolExecutor(1) as executor:
+                step1 = executor.submit(agent.step, [obs1])
+                time.sleep(0.05)
+                self.assertFalse(step1.done())
+                release.set()
+                self.assertEqual(step1.result(3)[0]['action'], [1])
+            self.assertEqual(seen_latents, [15])
+            # Resetting for the next task step re-enters cold start.
+            started.clear()
+            release.clear()
+            agent.reset(preserve_memory=True)
+            self.assertEqual(agent.step([obs1])[0]['action'], [-1])
+            self.assertTrue(started.wait(3))
+        finally:
+            release.set()
+            agent._planner.reset()
 
 
 class SimulationInstructionTests(unittest.TestCase):
@@ -391,6 +666,26 @@ class HttpInstructionTests(unittest.TestCase):
         task.step_deadline = time.monotonic() - 1
         self.assertTrue(self.post(client).json['task_completed'])
         self.assertEqual(agent.step.call_count, 1)
+
+    def test_cold_start_holds_still_without_advancing_task(self):
+        agent = SimpleNamespace(reset=Mock(), step=Mock(side_effect=[
+            Output(output_action=[-1]),
+            Output(output_trajectory=np.zeros((3, 2))),
+            Output(output_action=[-1]),
+            Output(output_trajectory=np.zeros((3, 2))),
+        ]))
+        task = Task('task', {'instructions': {'first': 'find chair', 'second': 'find door'}})
+        client = create_app(agent, task).test_client()
+        self.assertEqual(self.post(client, True).json, {'discrete_action': [0], 'cold_start': True})
+        self.assertEqual(task.index, 0)
+        self.assertIn('trajectory', self.post(client).json)
+        self.assertEqual(task.index, 0)
+        # Timeout advances to step 2 and immediately holds still during step 2's cold start.
+        task.step_deadline = time.monotonic() - 1
+        self.assertEqual(self.post(client).json, {'discrete_action': [0], 'cold_start': True})
+        self.assertEqual(task.index, 1)
+        agent.reset.assert_called_with(preserve_memory=True)
+        self.assertIn('trajectory', self.post(client).json)
 
 
 if __name__ == '__main__':
