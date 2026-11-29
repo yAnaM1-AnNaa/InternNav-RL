@@ -21,7 +21,6 @@ from transformers import AutoProcessor
 
 from internnav.model.basemodel.internvla_n1.frame_embedding_cache import FrameEmbeddingCache
 from internnav.model.basemodel.internvla_n1.internvla_n1 import AnchorPrefixCache, InternVLAN1ForCausalLM
-from internnav.model.utils.subinstruction_handoff import SubinstructionHandoff
 from internnav.model.utils.visual_history import VisualHistory
 from internnav.model.utils.vln_utils import S2Output, split_and_clean, traj_to_actions
 from internnav.utils.latent_planner import LatestLatentPlanner
@@ -87,8 +86,6 @@ class InternVLAN1AsyncAgent:
         self.llm_output = ""
         self.past_key_values = None
         self.last_s2_idx = float('-inf')
-        self.memory_latents = None
-        self._subinstruction_handoff = SubinstructionHandoff()
 
         # output
         self.output_action = None
@@ -117,9 +114,6 @@ class InternVLAN1AsyncAgent:
             self._visual_history = VisualHistory()
             self._frame_embedding_cache = FrameEmbeddingCache()
             self.episode_idx = 0
-        self.memory_latents = self._subinstruction_handoff.reset(
-            self.memory_latents, preserve_memory=preserve_memory
-        )
 
         self.output_action = None
         self.output_latent = None
@@ -302,10 +296,9 @@ class InternVLAN1AsyncAgent:
             )
         t0 = time.time()
         with torch.no_grad():
-            outputs, self.memory_latents = self.model.generate_with_latents(
+            outputs, trajectory_latents = self.model.generate_with_latents(
                 **inputs,
                 **cache_kwargs,
-                memory_latents=self.memory_latents,
                 max_new_tokens=128,
                 do_sample=False,
             )
@@ -325,12 +318,11 @@ class InternVLAN1AsyncAgent:
         coordinates = re.fullmatch(r'\s*(\d+)\s+(\d+)\s*', self.llm_output)
         pixel_goal = None
         if coordinates:
-            self._subinstruction_handoff.record_coordinate(self.memory_latents)
             pixel_goal = [int(coordinates[2]), int(coordinates[1])]
             if frame is not None:
                 with self._history_lock:
                     self._visual_history.set_anchor(frame)
-        return None, self.memory_latents, pixel_goal
+        return None, trajectory_latents, pixel_goal
 
     def step_s1(self, latent, rgb, depth):
         all_trajs = self.model.generate_traj(latent, rgb, depth)

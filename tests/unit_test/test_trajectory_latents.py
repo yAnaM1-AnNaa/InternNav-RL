@@ -74,7 +74,7 @@ def test_first_call_returns_query_states_from_the_text_prefill(model):
     assert not model.model._forward_hooks
 
 
-def test_next_call_replaces_only_the_query_embeddings(model):
+def test_next_plan_reads_the_learned_queries_again(model):
     prompt = torch.tensor([[3, 4, 5]])
     _, previous = model.generate_with_latents(prompt, max_new_tokens=1, do_sample=False)
     seen = []
@@ -85,29 +85,36 @@ def test_next_call_replaces_only_the_query_embeddings(model):
     handle = model.model.register_forward_pre_hook(record_inputs, with_kwargs=True)
     try:
         _, current = model.generate_with_latents(
-            prompt, memory_latents=previous.double(), max_new_tokens=2, do_sample=False
+            prompt, max_new_tokens=2, do_sample=False
         )
     finally:
         handle.remove()
 
     torch.testing.assert_close(seen[0][:, :-4], model.model.embed_tokens(prompt))
-    torch.testing.assert_close(seen[0][:, -4:], previous)
+    torch.testing.assert_close(seen[0][:, -4:], model.model.latent_queries)
+    assert not torch.allclose(seen[0][:, -4:], previous)
     assert current.shape == previous.shape
     assert current.data_ptr() != previous.data_ptr()
+
+
+def test_previous_hidden_states_cannot_override_query_embeddings(model):
+    prompt = torch.tensor([[3, 4, 5]])
+    _, previous = model.generate_with_latents(prompt, max_new_tokens=1)
+    with pytest.raises(ValueError, match='memory_latents'):
+        model.generate_with_latents(prompt, memory_latents=previous, max_new_tokens=1)
 
 
 def test_padded_batch_keeps_the_prompt_and_extends_the_mask(model):
     prompt = torch.tensor([[0, 3, 4], [5, 6, 7]])
     mask = torch.tensor([[0, 1, 1], [1, 1, 1]])
-    memory = torch.randn(2, 4, 32)
     with patch.object(model, 'generate', wraps=model.generate) as generate:
         generation, latents = model.generate_with_latents(
-            prompt, attention_mask=mask, memory_latents=memory, max_new_tokens=2, do_sample=False
+            prompt, attention_mask=mask, max_new_tokens=2, do_sample=False
         )
     expected_mask = torch.cat([mask, torch.ones(2, 4, dtype=mask.dtype)], dim=1)
     torch.testing.assert_close(generate.call_args.kwargs['attention_mask'], expected_mask)
     torch.testing.assert_close(generation.sequences[:, :3], prompt)
-    assert latents.shape == memory.shape
+    assert latents.shape == (2, 4, 32)
 
 
 def test_image_is_encoded_once_per_system2_call(model):
@@ -134,20 +141,19 @@ def test_generation_failure_removes_the_capture_hook(model):
 
 def test_generation_preparation_keeps_positional_cache_arguments(model):
     prompt = torch.tensor([[3, 4]])
-    memory = torch.randn(1, 4, 32)
     inputs = model.prepare_inputs_for_generation(
-        prompt, None, torch.ones_like(prompt), cache_position=torch.arange(2), memory_latents=memory
+        prompt, None, torch.ones_like(prompt), cache_position=torch.arange(2)
     )
     torch.testing.assert_close(inputs['input_ids'], prompt)
-    assert inputs['memory_latents'] is memory
+    torch.testing.assert_close(inputs['cache_position'], torch.arange(2))
 
 
-def test_anchor_kv_matches_uncached_prefill_and_decode_with_new_frames_and_recurrent_queries(model):
+def test_anchor_kv_matches_uncached_prefill_and_decode_with_new_frames_and_learned_queries(model):
     cache = model_module.AnchorPrefixCache()
     anchor = torch.randn(4, 24)
     prefix = [3, 122, 124, 124, 124, 124, 123]
     first_prompt = torch.tensor([[*prefix, 4]])
-    _, previous = model.generate_with_latents(
+    model.generate_with_latents(
         first_prompt,
         anchor_prefix_cache=cache,
         pixel_values=anchor,
@@ -163,7 +169,6 @@ def test_anchor_kv_matches_uncached_prefill_and_decode_with_new_frames_and_recur
     kwargs = {
         'pixel_values': torch.cat([anchor, current]),
         'image_grid_thw': torch.tensor([[1, 2, 2], [1, 2, 3]]),
-        'memory_latents': previous,
         'max_new_tokens': 3,
         'do_sample': False,
         'output_scores': True,
@@ -227,24 +232,24 @@ def test_cached_image_features_match_qwen_across_frame_reorder(model):
     prompt = torch.tensor([[3, *image, 4, *image, 5, *image, 6]])
     grid = torch.tensor([[1, 2, 2]] * 3)
 
-    def generate(ids, cached, prior):
+    def generate(ids, cached):
         kwargs = {}
         if cached:
             kwargs.update(frame_embedding_cache=cache, frame_ids=ids, anchor_prefix_cache=prefix_cache)
         return model.generate_with_latents(
             prompt, pixel_values=torch.cat([frames[i] for i in ids]), image_grid_thw=grid,
-            memory_latents=prior, max_new_tokens=2, do_sample=False, output_scores=True, **kwargs
+            max_new_tokens=2, do_sample=False, output_scores=True, **kwargs
         )
 
-    first, previous = generate((0, 1, 2), True, None)
-    first_ref, ref_latents = generate((0, 1, 2), False, None)
+    first, previous = generate((0, 1, 2), True)
+    first_ref, ref_latents = generate((0, 1, 2), False)
     torch.testing.assert_close(first.scores, first_ref.scores)
     torch.testing.assert_close(previous, ref_latents)
     with patch.object(model.visual, 'forward', wraps=model.visual.forward) as visual:
-        actual, latents = generate((0, 2, 3), True, previous)
+        actual, latents = generate((0, 2, 3), True)
         assert visual.call_count == 1
         torch.testing.assert_close(visual.call_args.args[0], frames[3])
-    expected, ref_latents = generate((0, 2, 3), False, previous)
+    expected, ref_latents = generate((0, 2, 3), False)
     torch.testing.assert_close(actual.sequences, expected.sequences)
     torch.testing.assert_close(actual.scores, expected.scores, atol=1e-5, rtol=1e-5)
     torch.testing.assert_close(latents, ref_latents, atol=1e-5, rtol=1e-5)

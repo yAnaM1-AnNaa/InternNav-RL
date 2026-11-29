@@ -91,7 +91,6 @@ class InternVLAN1ForCausalLM(Qwen2_5_VLForConditionalGeneration, InternVLAN1Meta
         traj_depths: Optional[torch.Tensor] = None,
         video_frame_num: Optional[torch.Tensor] = None,
         traj_poses: Optional[torch.Tensor] = None,
-        memory_latents: Optional[torch.Tensor] = None,
         frame_embedding_cache=None,
         frame_ids=None,
     ) -> Union[Tuple, CausalLMOutputWithPast]:
@@ -184,9 +183,7 @@ class InternVLAN1ForCausalLM(Qwen2_5_VLForConditionalGeneration, InternVLAN1Meta
             n_traj_tokens = (input_ids == TRAJ_TOKEN_INDEX).sum().item()
             traj_idx = input_ids == TRAJ_TOKEN_INDEX
             if n_traj_tokens != 0:
-                latent_queries = memory_latents
-                if latent_queries is None:
-                    latent_queries = self.get_model().latent_queries.repeat(input_ids.shape[0], 1, 1)
+                latent_queries = self.get_model().latent_queries.expand(input_ids.shape[0], -1, -1)
                 inputs_embeds[traj_idx] = latent_queries.to(inputs_embeds).reshape(-1, inputs_embeds.shape[-1])
 
             if attention_mask is not None:
@@ -336,11 +333,10 @@ class InternVLAN1ForCausalLM(Qwen2_5_VLForConditionalGeneration, InternVLAN1Meta
         )
 
     def prepare_inputs_for_generation(
-        self, input_ids, *args, memory_latents=None, anchor_suffix_position_ids=None,
+        self, input_ids, *args, anchor_suffix_position_ids=None,
         frame_embedding_cache=None, frame_ids=None, **kwargs
     ):
         model_inputs = super().prepare_inputs_for_generation(input_ids, *args, **kwargs)
-        model_inputs['memory_latents'] = memory_latents
         if frame_embedding_cache is not None:
             model_inputs['frame_embedding_cache'] = frame_embedding_cache
             model_inputs['frame_ids'] = frame_ids
@@ -393,12 +389,11 @@ class InternVLAN1ForCausalLM(Qwen2_5_VLForConditionalGeneration, InternVLAN1Meta
 
     @torch.no_grad()
     def generate_with_latents(
-        self, input_ids, attention_mask=None, memory_latents=None, anchor_prefix_cache=None, **kwargs
+        self, input_ids, attention_mask=None, anchor_prefix_cache=None, **kwargs
     ):
-        """Generate text and recurrent latent tokens in the same VLM invocation.
+        """Read trajectory states from learned query embeddings during prompt prefill.
 
-        The trailing query states summarize the prompt and previous memory during
-        prefill. Pixel coordinates are then decoded autoregressively from that context.
+        System 1 consumes the resulting hidden states. Text is decoded from the same prefill.
         """
         prompt_length = input_ids.shape[1]
         num_queries = self.get_n_query()
@@ -458,7 +453,6 @@ class InternVLAN1ForCausalLM(Qwen2_5_VLForConditionalGeneration, InternVLAN1Meta
             outputs = self.generate(
                 input_ids=generation_ids,
                 attention_mask=attention_mask,
-                memory_latents=memory_latents,
                 suppress_tokens=[*suppressed_tokens, TRAJ_TOKEN_INDEX],
                 use_cache=True,
                 return_dict_in_generate=True,

@@ -18,7 +18,6 @@ from internnav.model.basemodel.internvla_n1.internvla_n1 import (
     InternVLAN1ForCausalLM,
     InternVLAN1ModelConfig,
 )
-from internnav.model.utils.subinstruction_handoff import SubinstructionHandoff
 from internnav.model.utils.visual_history import VisualHistory
 from internnav.model.utils.vln_utils import (
     S1Output,
@@ -65,8 +64,6 @@ class InternVLAN1Net(PreTrainedModel):
         self.conversation_history = []  # Multi-turn conversation exists when looking down
         self.llm_output = ""
         self._history_lock = threading.RLock()
-        self.memory_latents = None
-        self._subinstruction_handoff = SubinstructionHandoff()
 
     def init_prompts(self):
         self.DEFAULT_IMAGE_TOKEN = "<image>"
@@ -107,9 +104,6 @@ class InternVLAN1Net(PreTrainedModel):
                 self._visual_history = VisualHistory()
                 self._frame_embedding_cache = FrameEmbeddingCache()
                 self.episode_idx = 0
-            self.memory_latents = self._subinstruction_handoff.reset(
-                self.memory_latents, preserve_memory=preserve_memory
-            )
 
     def parse_actions(self, output):
         action_patterns = '|'.join(re.escape(action) for action in self.actions2idx)
@@ -195,10 +189,9 @@ class InternVLAN1Net(PreTrainedModel):
 
         # 3. Model inference
         with torch.no_grad():
-            generation, self.memory_latents = self.model.generate_with_latents(
+            generation, trajectory_latents = self.model.generate_with_latents(
                 **inputs,
                 **cache_kwargs,
-                memory_latents=self.memory_latents,
                 max_new_tokens=128,
                 do_sample=False,
             )
@@ -213,10 +206,9 @@ class InternVLAN1Net(PreTrainedModel):
         if re.fullmatch(r'\s*STOP[.!。！]?\s*', self.llm_output, flags=re.IGNORECASE):
             output.output_action = [0]
         else:
-            output.output_latent = self.memory_latents
+            output.output_latent = trajectory_latents
             coordinates = re.fullmatch(r'\s*(\d+)\s+(\d+)\s*', self.llm_output)
             if coordinates:
-                self._subinstruction_handoff.record_coordinate(self.memory_latents)
                 output.output_pixel = np.array([int(coordinates[2]), int(coordinates[1])])
                 if frame is not None:
                     with self._history_lock:

@@ -18,7 +18,6 @@ from typing import Union
 import numpy as np
 from PIL import Image
 
-from internnav.model.utils.subinstruction_handoff import SubinstructionHandoff
 from internnav.model.utils.visual_history import VisualHistory
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -93,7 +92,6 @@ class VisualHistoryTests(unittest.TestCase):
         agent._step_lock = threading.Lock()
         agent._planner = SimpleNamespace(reset=lambda: None)
         agent._visual_history = VisualHistory()
-        agent._subinstruction_handoff = SubinstructionHandoff('last_coordinate')
         agent._frame_embedding_cache = object()
         agent._anchor_prefix_cache = object()
         agent._s2_input_frames = []
@@ -101,7 +99,6 @@ class VisualHistoryTests(unittest.TestCase):
         agent.resize_w = agent.resize_h = 2
         agent.num_history = 7
         agent.episode_idx = 0
-        agent.memory_latents = None
         agent.device = 'cpu'
         agent.conversation = [{'from': 'human', 'value': 'Find <instruction>.'}]
         agent.conjunctions = ['here is ']
@@ -113,6 +110,7 @@ class VisualHistoryTests(unittest.TestCase):
         replies = iter(['look down', '12 34', 'STOP', '90 80', 'STOP'])
 
         def generate(**kwargs):
+            self.assertNotIn('memory_latents', kwargs)
             calls.append(kwargs)
             reply = next(replies)
             if reply == '12 34':
@@ -153,9 +151,7 @@ class VisualHistoryTests(unittest.TestCase):
         self.assertEqual(anchor.frame_id, 3)
         self.assertEqual(anchor.image.getpixel((0, 0)), (40, 40, 40))
         self.assertEqual(anchor.image.size, (4, 3))
-        coordinate_latents = agent.memory_latents
         infer(rgb(115), None, None, 'chair', None, True)
-        self.assertIsNot(agent.memory_latents, coordinate_latents)
         old_prefix_cache = agent._anchor_prefix_cache
         old_embedding_cache = agent._frame_embedding_cache
 
@@ -163,7 +159,6 @@ class VisualHistoryTests(unittest.TestCase):
         agent.save_dir = directory
         self.assertIsNot(agent._anchor_prefix_cache, old_prefix_cache)
         self.assertIs(agent._frame_embedding_cache, old_embedding_cache)
-        self.assertIs(agent.memory_latents, coordinate_latents)
         infer(rgb(120), None, None, 'door', None)
         self.assertEqual(calls[-1]['frame_ids'], (3, 4, 6, 8, 10, 12))
         self.assertIs(calls[-1]['anchor_prefix_cache'], agent._anchor_prefix_cache)
@@ -173,7 +168,6 @@ class VisualHistoryTests(unittest.TestCase):
         agent.save_dir = directory
         self.assertIsNot(agent._frame_embedding_cache, old_embedding_cache)
         self.assertIsNone(agent._visual_history.anchor)
-        self.assertIsNone(agent.memory_latents)
         infer(rgb(130), None, None, 'table', None)
         self.assertEqual(calls[-1]['frame_ids'], (0,))
         self.assertNotIn('anchor_prefix_cache', calls[-1])

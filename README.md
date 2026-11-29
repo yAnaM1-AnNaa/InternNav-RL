@@ -26,7 +26,7 @@ The first frame that yields pixel coordinates becomes the task anchor. Subsequen
 
 Set `INTERNVL_ENABLE_ANCHOR_PREFIX_CACHE=1` to opt in to reusing decoder keys and values through the first anchor image. A change of instruction or anchor invalidates that prefix. The default is off pending deployment validation.
 
-`INTERNVL_SUBINSTRUCTION_HANDOFF` controls which latent initializes the next instruction: `current` (default), `last_coordinate` (the outgoing instruction's last pixel goal, or learned queries when none was produced), or `learned` (reset to learned queries). All modes keep recurrent updates within an instruction.
+Each System 2 planning call starts its trajectory slots from the checkpoint’s learned query embeddings. The resulting hidden states condition System 1 for that plan. Visual history carries across instruction boundaries.
 
 ### Run a three-part route in Isaac Sim
 

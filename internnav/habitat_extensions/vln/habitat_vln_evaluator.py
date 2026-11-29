@@ -311,7 +311,6 @@ class HabitatVLNEvaluator(DistributedEvaluator):
             action = None
             messages = []
             local_actions = []
-            memory_latents = None
 
             done = False
             flag = False
@@ -416,9 +415,8 @@ class HabitatVLNEvaluator(DistributedEvaluator):
                     inputs = self.processor(text=[text], images=input_images, return_tensors="pt").to(self.model.device)
 
                     with torch.no_grad():
-                        generation, memory_latents = self.model.generate_with_latents(
+                        generation, generated_latents = self.model.generate_with_latents(
                             **inputs,
-                            memory_latents=memory_latents,
                             max_new_tokens=128,
                             do_sample=False,
                         )
@@ -441,7 +439,7 @@ class HabitatVLNEvaluator(DistributedEvaluator):
                         self.env.step(action_code.LOOKUP)
 
                         local_actions = []
-                        traj_latents = memory_latents
+                        traj_latents = generated_latents
 
                         # prepocess align with navdp
                         image_dp = torch.tensor(np.array(look_down_image.resize((224, 224)))).to(torch.bfloat16) / 255

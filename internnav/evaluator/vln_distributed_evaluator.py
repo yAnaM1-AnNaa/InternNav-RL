@@ -141,7 +141,7 @@ class VLNDistributedEvaluator(DistributedEvaluator):
             log.info(f'env{env_id}: {task.instruction()}')
 
     def reset_instruction_history(self, env_ids):
-        """Keep System 2's recurrent memory across steps of the same task."""
+        """Keep System 2's visual history across steps of the same task."""
         options = {'preserve_memory': True} if self.eval_config.agent.model_name == 'internvla_n1' else {}
         self.agent.reset(env_ids, **options)
 
