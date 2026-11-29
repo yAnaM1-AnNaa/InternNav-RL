@@ -57,8 +57,8 @@ def load_definition(path, name, extra=None):
     tree = ast.parse((ROOT / path).read_text())
     node = next(node for node in tree.body if isinstance(node, (ast.ClassDef, ast.FunctionDef)) and node.name == name)
     node.decorator_list = []
-    namespace = dict(globals(), S2Output=Output, Agent=object,
-                     spaces=SimpleNamespace(Box=lambda **kwargs: None), AgentCfg=object)
+    namespace = dict(globals(), S1Input=Output, S2Input=Output, S1Output=Output, S2Output=Output,
+                     Agent=object, spaces=SimpleNamespace(Box=lambda **kwargs: None), AgentCfg=object)
     namespace.update(extra or {})
     exec(compile(ast.Module(body=[node], type_ignores=[]), str(ROOT / path), 'exec'), namespace)
     return namespace[name]
