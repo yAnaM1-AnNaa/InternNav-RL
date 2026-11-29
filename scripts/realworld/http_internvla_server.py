@@ -11,7 +11,6 @@ from PIL import Image
 from internnav.agent.internvla_n1_agent_realworld import InternVLAN1AsyncAgent
 from internnav.utils.instruction_task import InstructionTask as Task
 
-CAMERA_POSE = np.eye(4)
 CAMERA_INTRINSIC = np.array(
     [[386.5, 0.0, 328.9, 0.0], [0.0, 386.5, 244.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]]
 )
@@ -25,7 +24,16 @@ def create_app(agent, task):
     def eval_dual():
         nonlocal started
         now = time.monotonic()
-        if json.loads(request.form['json'])['reset'] or not started:
+        metadata = json.loads(request.form['json'])
+        pose = metadata.get('odom')
+        if pose is not None:
+            try:
+                pose = np.asarray(pose, dtype=np.float64)
+            except (ValueError, TypeError):
+                return jsonify(error='odom must be [x, y, yaw]'), 400
+            if pose.shape != (3,) or not np.isfinite(pose).all():
+                return jsonify(error='odom must be a finite [x, y, yaw]'), 400
+        if metadata['reset'] or not started:
             task.reset(now)
             agent.reset()
             started = True
@@ -38,7 +46,7 @@ def create_app(agent, task):
 
         image = np.asarray(Image.open(request.files['image'].stream).convert('RGB'))
         depth = np.asarray(Image.open(request.files['depth'].stream).convert('I'), dtype=np.float32) / 10000.0
-        inputs = (image, depth, CAMERA_POSE, task.instruction(), CAMERA_INTRINSIC)
+        inputs = (image, depth, pose, task.instruction(), CAMERA_INTRINSIC)
         result = agent.step(*inputs)
         if task.update(time.monotonic(), stopped=result.output_action == [0]):
             if task.completed:

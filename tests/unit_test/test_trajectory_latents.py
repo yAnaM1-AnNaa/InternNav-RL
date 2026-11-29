@@ -253,3 +253,53 @@ def test_cached_image_features_match_qwen_across_frame_reorder(model):
     torch.testing.assert_close(actual.sequences, expected.sequences)
     torch.testing.assert_close(actual.scores, expected.scores, atol=1e-5, rtol=1e-5)
     torch.testing.assert_close(latents, ref_latents, atol=1e-5, rtol=1e-5)
+
+
+def test_memory_prefix_and_learned_queries_with_anchor_cache(model):
+    from internnav.model.basemodel.internvla_n1.planning_memory import PlanningMemory, PlanningMemoryAdapter
+
+    memory = PlanningMemory(PlanningMemoryAdapter(32, width=8))
+    cache = model_module.AnchorPrefixCache()
+    prompt = torch.tensor([[3, 122, 124, 124, 124, 124, 123, 5]])
+    kwargs = dict(pixel_values=torch.randn(4, 24), image_grid_thw=torch.tensor([[1, 2, 2]]),
+                  max_new_tokens=2, do_sample=False, output_scores=True)
+    memory.observe(0, (0, 0, 0))
+    memory.generate(model, 0, input_ids=prompt, anchor_prefix_cache=cache, **kwargs)
+    memory.observe(1, (1, 0, 0))
+    prefix, _ = memory.prepare(1)
+    assert prefix.shape == (1, 2, 32)
+    seen = []
+    def record(module, args, kwargs):
+        seen.append(kwargs['inputs_embeds'].detach().clone())
+    handle = model.model.register_forward_pre_hook(record, with_kwargs=True)
+    try:
+        cached, states = memory.generate(model, 1, input_ids=prompt, anchor_prefix_cache=cache, **kwargs)
+    finally:
+        handle.remove()
+    torch.testing.assert_close(seen[0][:, -6:-4], prefix)
+    torch.testing.assert_close(seen[0][:, -4:], model.model.latent_queries)
+    reference, reference_states = model.generate_with_latents(prompt, plan_prefix=prefix, **kwargs)
+    torch.testing.assert_close(states, reference_states, atol=1e-5, rtol=1e-5)
+    torch.testing.assert_close(cached.scores, reference.scores, atol=1e-5, rtol=1e-5)
+    assert cached.sequences.shape[1] == prompt.shape[1] + 2
+
+
+def test_teacher_supervision_trains_both_compressors(model):
+    from internnav.model.basemodel.internvla_n1.planning_memory import PlanningMemory, PlanningMemoryAdapter
+    from scripts.train.train_planning_memory import teacher_step
+
+    model.requires_grad_(False)
+    adapter = PlanningMemoryAdapter(32, width=8)
+    memory = PlanningMemory(adapter)
+    inputs = {'input_ids': torch.tensor([[3, 4, 5]])}
+    answer = torch.tensor([[9, 10]])
+    memory.observe(0, (0, 0, 0))
+    _, states = teacher_step(model, inputs, answer, None)
+    memory.commit(0, None, states)
+    memory.observe(1, (1, 0, 0.5))
+    prefix, _ = memory.prepare(1)
+    loss, _ = teacher_step(model, inputs, answer, prefix)
+    loss.backward()
+    for layer in (adapter.latent_projection, adapter.latent_mlp[-1], adapter.path_mlp[-1]):
+        assert layer.weight.grad.isfinite().all() and layer.weight.grad.abs().sum() > 0
+    assert all(p.grad is None for p in model.parameters())

@@ -29,6 +29,7 @@ import torch
 from flask import Flask, jsonify, request
 from PIL import Image
 
+from internnav.model.basemodel.internvla_n1.planning_memory import isaac_planar_pose
 from internnav.model.utils.visual_history import VisualHistory
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -84,6 +85,7 @@ def make_agent():
     agent._step_lock = threading.Lock()
     agent._history_lock = threading.RLock()
     agent._anchor_prefix_cache = None
+    agent._planning_memory = None
     agent._visual_history = VisualHistory()
     agent.resize_w = agent.resize_h = 4
     agent.episode_idx = 0

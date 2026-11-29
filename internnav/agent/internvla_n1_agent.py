@@ -18,6 +18,7 @@ from internnav.model.utils.misc import set_random_seed
 from internnav.model.utils.vln_utils import S1Input, S1Output, S2Input, S2Output
 
 
+from internnav.model.basemodel.internvla_n1.planning_memory import isaac_planar_pose
 from internnav.utils.latent_planner import LatestLatentPlanner
 
 
@@ -161,13 +162,13 @@ class InternVLAN1Agent(Agent):
         rgb = obs['rgb']
         depth = obs['depth']
         instruction = obs['instruction']
-        pose = np.array([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]])
+        pose = isaac_planar_pose(obs.get('globalgps'), obs.get('globalrotation'))
 
         if self.should_infer_s2(mode):
             # Reserve the frame before another observation can enter the timeline.
-            frame = self.policy.capture_s2_frame(rgb)
+            frame = self.policy.capture_s2_frame(rgb, pose=pose)
             submitted = self._planner.submit(
-                self._infer_plan, rgb.copy(), depth.copy(), pose.copy(), instruction, self.episode_step, frame
+                self._infer_plan, rgb.copy(), depth.copy(), pose, instruction, self.episode_step, frame
             )
             if submitted:
                 self._last_s2_step = self.episode_step

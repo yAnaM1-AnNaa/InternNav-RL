@@ -93,6 +93,7 @@ class InternVLAN1ForCausalLM(Qwen2_5_VLForConditionalGeneration, InternVLAN1Meta
         traj_poses: Optional[torch.Tensor] = None,
         frame_embedding_cache=None,
         frame_ids=None,
+        plan_prefix=None,
     ) -> Union[Tuple, CausalLMOutputWithPast]:
         r"""
             labels (`torch.LongTensor` of shape `(batch_size, sequence_length)`, *optional*):
@@ -183,6 +184,13 @@ class InternVLAN1ForCausalLM(Qwen2_5_VLForConditionalGeneration, InternVLAN1Meta
             n_traj_tokens = (input_ids == TRAJ_TOKEN_INDEX).sum().item()
             traj_idx = input_ids == TRAJ_TOKEN_INDEX
             if n_traj_tokens != 0:
+                if plan_prefix is not None:
+                    # Soft memory slots immediately precede each row's learned trajectory queries.
+                    first = traj_idx.long().argmax(dim=1)
+                    length = plan_prefix.shape[1]
+                    rows = torch.arange(input_ids.shape[0], device=input_ids.device)[:, None]
+                    slots = first[:, None] + torch.arange(-length, 0, device=input_ids.device)
+                    inputs_embeds[rows, slots] = plan_prefix.to(inputs_embeds)
                 latent_queries = self.get_model().latent_queries.expand(input_ids.shape[0], -1, -1)
                 inputs_embeds[traj_idx] = latent_queries.to(inputs_embeds).reshape(-1, inputs_embeds.shape[-1])
 
@@ -334,9 +342,11 @@ class InternVLAN1ForCausalLM(Qwen2_5_VLForConditionalGeneration, InternVLAN1Meta
 
     def prepare_inputs_for_generation(
         self, input_ids, *args, anchor_suffix_position_ids=None,
-        frame_embedding_cache=None, frame_ids=None, **kwargs
+        frame_embedding_cache=None, frame_ids=None, plan_prefix=None, **kwargs
     ):
         model_inputs = super().prepare_inputs_for_generation(input_ids, *args, **kwargs)
+        if plan_prefix is not None:
+            model_inputs['plan_prefix'] = plan_prefix
         if frame_embedding_cache is not None:
             model_inputs['frame_embedding_cache'] = frame_embedding_cache
             model_inputs['frame_ids'] = frame_ids
@@ -387,9 +397,21 @@ class InternVLAN1ForCausalLM(Qwen2_5_VLForConditionalGeneration, InternVLAN1Meta
 
         return input_ids[:, : end + 1], grid[:1], pixels[:pixel_count]
 
+    def planning_input_ids(self, input_ids, plan_prefix=None):
+        batch = input_ids.shape[0]
+        query_ids = input_ids.new_full((batch, self.get_n_query()), TRAJ_TOKEN_INDEX)
+        if plan_prefix is None:
+            return torch.cat([input_ids, query_ids], dim=1)
+        if (plan_prefix.ndim != 3 or plan_prefix.shape[0] != batch
+                or plan_prefix.shape[-1] != self.config.hidden_size or not 1 <= plan_prefix.shape[1] <= 12):
+            raise ValueError('Expected 1 to 12 path/latent embeddings per batch row')
+        # Ordinary text positions for multimodal RoPE. The embeddings are replaced during prefill.
+        slots = input_ids.new_zeros((batch, plan_prefix.shape[1]))
+        return torch.cat([input_ids, slots, query_ids], dim=1)
+
     @torch.no_grad()
     def generate_with_latents(
-        self, input_ids, attention_mask=None, anchor_prefix_cache=None, **kwargs
+        self, input_ids, attention_mask=None, anchor_prefix_cache=None, plan_prefix=None, **kwargs
     ):
         """Read trajectory states from learned query embeddings during prompt prefill.
 
@@ -397,12 +419,14 @@ class InternVLAN1ForCausalLM(Qwen2_5_VLForConditionalGeneration, InternVLAN1Meta
         """
         prompt_length = input_ids.shape[1]
         num_queries = self.get_n_query()
-        query_ids = input_ids.new_full((input_ids.shape[0], num_queries), TRAJ_TOKEN_INDEX)
         if attention_mask is None:
             attention_mask = torch.ones_like(input_ids)
         anchor = self._anchor_prefix(input_ids, attention_mask, kwargs) if anchor_prefix_cache is not None else None
-        generation_ids = torch.cat([input_ids, query_ids], dim=1)
-        attention_mask = torch.cat([attention_mask, attention_mask.new_ones(query_ids.shape)], dim=1)
+        generation_ids = self.planning_input_ids(input_ids, plan_prefix)
+        suffix = generation_ids[:, prompt_length:]
+        attention_mask = torch.cat([attention_mask, attention_mask.new_ones(suffix.shape)], dim=1)
+        if plan_prefix is not None:
+            kwargs['plan_prefix'] = plan_prefix
         suppressed_tokens = kwargs.pop('suppress_tokens', self.generation_config.suppress_tokens) or []
         latent_tokens = None
 
@@ -463,7 +487,7 @@ class InternVLAN1ForCausalLM(Qwen2_5_VLForConditionalGeneration, InternVLAN1Meta
 
         # Keep the text-generation contract: callers decode after the original prompt length.
         outputs.sequences = torch.cat(
-            [outputs.sequences[:, :prompt_length], outputs.sequences[:, prompt_length + num_queries:]], dim=1
+            [outputs.sequences[:, :prompt_length], outputs.sequences[:, generation_ids.shape[1]:]], dim=1
         )
         return outputs, latent_tokens
 

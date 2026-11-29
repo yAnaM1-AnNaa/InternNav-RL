@@ -49,9 +49,11 @@ odom_rw_lock = ReadWriteLock()
 mpc_rw_lock = ReadWriteLock()
 
 
-def dual_sys_eval(image_bytes, depth_bytes, front_image_bytes, url='http://127.0.0.1:5801/eval_dual'):
+def dual_sys_eval(image_bytes, depth_bytes, front_image_bytes, url='http://127.0.0.1:5801/eval_dual', *, odom=None):
     global policy_init, http_idx, first_running_time
     data = {"reset": policy_init, "idx": http_idx}
+    if odom is not None:
+        data['odom'] = odom
     json_data = json.dumps(data)
 
     policy_init = False
@@ -155,7 +157,7 @@ def planning_thread():
                 del frame_data[min(frame_data.keys())]
             request_started_at = time.monotonic()
             try:
-                response = dual_sys_eval(rgb_bytes, depth_bytes, None, url=manager.server_url)
+                response = dual_sys_eval(rgb_bytes, depth_bytes, None, url=manager.server_url, odom=odom_infer)
             except (requests.RequestException, ValueError) as error:
                 manager.last_plan_at = None
                 manager.get_logger().error(f"Inference request failed: {error}")
@@ -330,11 +332,11 @@ class NavigationClient(Node):
     def odom_callback(self, msg):
         self.odom_cnt += 1
         odom_rw_lock.acquire_write()
-        zz = msg.pose.pose.orientation.z
-        ww = msg.pose.pose.orientation.w
-        yaw = math.atan2(2 * zz * ww, 1 - 2 * zz * zz)
+        q = msg.pose.pose.orientation
+        yaw = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
         self.odom = [msg.pose.pose.position.x, msg.pose.pose.position.y, yaw]
-        self.odom_queue.append((time.time(), copy.deepcopy(self.odom)))
+        stamp = msg.header.stamp.sec + msg.header.stamp.nanosec / 1.0e9
+        self.odom_queue.append((stamp, copy.deepcopy(self.odom)))
         self.odom_timestamp = time.time()
         self.linear_vel = msg.twist.twist.linear.x
         self.angular_vel = msg.twist.twist.angular.z

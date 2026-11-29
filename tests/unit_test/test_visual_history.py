@@ -16,6 +16,8 @@ from types import SimpleNamespace
 from typing import Union
 
 import numpy as np
+import torch
+from internnav.model.basemodel.internvla_n1.planning_memory import PlanningMemory, PlanningMemoryAdapter
 from PIL import Image
 
 from internnav.model.utils.visual_history import VisualHistory
@@ -91,6 +93,7 @@ class VisualHistoryTests(unittest.TestCase):
         agent._history_lock = threading.RLock()
         agent._step_lock = threading.Lock()
         agent._planner = SimpleNamespace(reset=lambda: None)
+        agent._planning_memory = PlanningMemory(PlanningMemoryAdapter(16, 4))
         agent._visual_history = VisualHistory()
         agent._frame_embedding_cache = object()
         agent._anchor_prefix_cache = object()
@@ -117,27 +120,27 @@ class VisualHistoryTests(unittest.TestCase):
                 entered.set()
                 if not release.wait(3):
                     raise RuntimeError('Test did not release System 2 generation')
-            return SimpleNamespace(sequences=[[1, 2, reply]]), object()
+            return SimpleNamespace(sequences=[[1, 2, reply]]), torch.ones(1, 4, 16)
 
         def rgb(value):
             return np.full((3, 4, 3), value, dtype=np.uint8)
 
         def record(value):
-            agent.step_no_infer(rgb(value), None, None)
+            agent.step_no_infer(rgb(value), None, (value, 0, 0))
 
         agent.model = SimpleNamespace(generate_with_latents=generate)
         infer = agent.step_s2 if realworld else agent.s2_step
         reserve = agent._capture_s2_frame if realworld else agent.capture_s2_frame
 
         record(10)
-        reserved = reserve(rgb(20))
+        reserved = reserve(rgb(20), pose=(20, 0, 0))
         record(30)
         infer(rgb(20), None, None, 'chair', None, frame=reserved)
         self.assertEqual(calls[-1]['frame_ids'], (0, 1))
         self.assertIsNone(agent._visual_history.anchor)
 
         with ThreadPoolExecutor(1) as pool:
-            args = (rgb(40), None, None, 'chair', None, True)
+            args = (rgb(40), None, (40, 0, 0), 'chair', None, True)
             future = pool.submit(infer, *args)
             try:
                 self.assertTrue(entered.wait(3))
@@ -151,7 +154,7 @@ class VisualHistoryTests(unittest.TestCase):
         self.assertEqual(anchor.frame_id, 3)
         self.assertEqual(anchor.image.getpixel((0, 0)), (40, 40, 40))
         self.assertEqual(anchor.image.size, (4, 3))
-        infer(rgb(115), None, None, 'chair', None, True)
+        infer(rgb(115), None, (115, 0, 0), 'chair', None, True)
         old_prefix_cache = agent._anchor_prefix_cache
         old_embedding_cache = agent._frame_embedding_cache
 
@@ -159,7 +162,8 @@ class VisualHistoryTests(unittest.TestCase):
         agent.save_dir = directory
         self.assertIsNot(agent._anchor_prefix_cache, old_prefix_cache)
         self.assertIs(agent._frame_embedding_cache, old_embedding_cache)
-        infer(rgb(120), None, None, 'door', None)
+        infer(rgb(120), None, (120, 0, 0), 'door', None)
+        self.assertEqual(calls[-1]['plan_prefix'].shape, (1, 6, 16))
         self.assertEqual(calls[-1]['frame_ids'], (3, 4, 6, 8, 10, 12))
         self.assertIs(calls[-1]['anchor_prefix_cache'], agent._anchor_prefix_cache)
         self.assertIs(agent._visual_history.anchor, anchor)
@@ -169,6 +173,7 @@ class VisualHistoryTests(unittest.TestCase):
         self.assertIsNot(agent._frame_embedding_cache, old_embedding_cache)
         self.assertIsNone(agent._visual_history.anchor)
         infer(rgb(130), None, None, 'table', None)
+        self.assertIsNone(calls[-1]['plan_prefix'])
         self.assertEqual(calls[-1]['frame_ids'], (0,))
         self.assertNotIn('anchor_prefix_cache', calls[-1])
 

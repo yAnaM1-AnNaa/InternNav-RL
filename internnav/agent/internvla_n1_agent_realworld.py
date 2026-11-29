@@ -21,6 +21,7 @@ from transformers import AutoProcessor
 
 from internnav.model.basemodel.internvla_n1.frame_embedding_cache import FrameEmbeddingCache
 from internnav.model.basemodel.internvla_n1.internvla_n1 import AnchorPrefixCache, InternVLAN1ForCausalLM
+from internnav.model.basemodel.internvla_n1.planning_memory import PlanningMemory
 from internnav.model.utils.visual_history import VisualHistory
 from internnav.model.utils.vln_utils import S2Output, split_and_clean, traj_to_actions
 from internnav.utils.latent_planner import LatestLatentPlanner
@@ -78,6 +79,7 @@ class InternVLAN1AsyncAgent:
         )
 
         self._visual_history = VisualHistory()
+        self._planning_memory = PlanningMemory.from_environment(self.model)
         self._s2_input_frames = []
         self._frame_embedding_cache = FrameEmbeddingCache()
         self._anchor_prefix_cache = AnchorPrefixCache() if os.getenv('INTERNVL_ENABLE_ANCHOR_PREFIX_CACHE') == '1' else None
@@ -111,6 +113,8 @@ class InternVLAN1AsyncAgent:
         if self._anchor_prefix_cache is not None:
             self._anchor_prefix_cache = AnchorPrefixCache()
         if not preserve_memory:
+            if self._planning_memory is not None:
+                self._planning_memory.reset()
             self._visual_history = VisualHistory()
             self._frame_embedding_cache = FrameEmbeddingCache()
             self.episode_idx = 0
@@ -133,15 +137,18 @@ class InternVLAN1AsyncAgent:
         return list(actions)
 
     def step_no_infer(self, rgb, depth, pose):
-        self._save_frame(self._capture_s2_frame(rgb))
+        self._save_frame(self._capture_s2_frame(rgb, pose=pose))
 
-    def _capture_s2_frame(self, rgb, look_down=False):
+    def _capture_s2_frame(self, rgb, look_down=False, *, pose=None):
         with self._history_lock:
             image = Image.fromarray(rgb).convert('RGB')
             if not look_down:
                 image = image.resize((self.resize_w, self.resize_h))
                 self.episode_idx += 1
-            return self._visual_history.capture(image, look_down=look_down)
+            frame = self._visual_history.capture(image, look_down=look_down)
+            if self._planning_memory is not None:
+                self._planning_memory.observe(frame.frame_id, pose)
+            return frame
 
     def _save_frame(self, frame):
         suffix = '_look_down' if frame.look_down else ''
@@ -183,7 +190,7 @@ class InternVLAN1AsyncAgent:
         due = self._observation_idx - self.last_s2_idx > self.PLAN_STEP_GAP
         if (due or look_down) and not self._planner.busy:
             # Reserve the frame before another observation can enter the timeline.
-            frame = self._capture_s2_frame(rgb, look_down)
+            frame = self._capture_s2_frame(rgb, look_down, pose=pose)
             submitted = self._planner.submit(
                 self._infer_plan,
                 rgb.copy(),
@@ -235,7 +242,7 @@ class InternVLAN1AsyncAgent:
 
     def _prepare_s2_inputs(self, rgb, depth, pose, instruction, intrinsic, look_down, *, frame=None):
         if frame is None:
-            frame = self._capture_s2_frame(rgb, look_down)
+            frame = self._capture_s2_frame(rgb, look_down, pose=pose)
         self._save_frame(frame)
 
         if not look_down:
@@ -296,12 +303,11 @@ class InternVLAN1AsyncAgent:
             )
         t0 = time.time()
         with torch.no_grad():
-            outputs, trajectory_latents = self.model.generate_with_latents(
-                **inputs,
-                **cache_kwargs,
-                max_new_tokens=128,
-                do_sample=False,
-            )
+            kwargs = dict(inputs, **cache_kwargs, max_new_tokens=128, do_sample=False)
+            if self._planning_memory is None:
+                outputs, trajectory_latents = self.model.generate_with_latents(**kwargs)
+            else:
+                outputs, trajectory_latents = self._planning_memory.generate(self.model, frame.frame_id, **kwargs)
         output_ids = outputs.sequences
 
         t1 = time.time()

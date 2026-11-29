@@ -17,6 +17,10 @@ import imageio
 import numpy as np
 import quaternion
 import torch
+from internnav.model.basemodel.internvla_n1.planning_memory import PlanningMemory
+from internnav.model.basemodel.internvla_n1.frame_embedding_cache import FrameEmbeddingCache
+from internnav.model.basemodel.internvla_n1.internvla_n1 import AnchorPrefixCache
+from internnav.model.utils.visual_history import VisualHistory
 import tqdm
 from depth_camera_filtering import filter_depth
 from habitat.config.default import get_agent_config
@@ -261,6 +265,7 @@ class HabitatVLNEvaluator(DistributedEvaluator):
 
     def _run_eval_dual_system(self) -> tuple:  # noqa: C901
         self.model.eval()
+        planning_memory = PlanningMemory.from_environment(self.model)
 
         # resume from previous results
         sucs, spls, oss, nes, ndtw = self.resume_from_output_path()
@@ -303,7 +308,12 @@ class HabitatVLNEvaluator(DistributedEvaluator):
                     fps=5,
                 )
 
-            rgb_list = []
+            if planning_memory is not None:
+                planning_memory.reset()
+            history = VisualHistory()
+            features = FrameEmbeddingCache()
+            anchor_cache = AnchorPrefixCache() if os.getenv('INTERNVL_ENABLE_ANCHOR_PREFIX_CACHE') == '1' else None
+            input_frames = []
             action_seq = []
             input_images = []
             output_ids = None
@@ -332,6 +342,7 @@ class HabitatVLNEvaluator(DistributedEvaluator):
 
                 if action == action_code.LOOKDOWN:
                     look_down_image = image
+                    frame = history.capture(image, look_down=True)
                     save_raw_image = look_down_image.copy()
                     look_down_depth, resize_shape = preprocess_depth_image_v2(
                         Image.fromarray(depth.astype(np.uint16), mode='I;16'),
@@ -344,7 +355,7 @@ class HabitatVLNEvaluator(DistributedEvaluator):
                     look_down_depth[look_down_depth > 5.0] = 5.0
                 else:
                     image = image.resize((self.model_args.resize_w, self.model_args.resize_h))
-                    rgb_list.append(image)
+                    frame = history.capture(image)
 
                     down_observations, _, _, _ = self.env.step(action_code.LOOKDOWN)
                     down_observations, _, _, _ = self.env.step(action_code.LOOKDOWN)
@@ -367,11 +378,17 @@ class HabitatVLNEvaluator(DistributedEvaluator):
                     self.env.step(action_code.LOOKUP)
                     self.env.step(action_code.LOOKUP)
 
+                if planning_memory is not None:
+                    compass = observations.get('compass')
+                    pose = (x, -y, float(np.asarray(compass).item())) if compass is not None else None
+                    planning_memory.observe(frame.frame_id, pose)
+
                 if len(action_seq) == 0 and pixel_goal is None:
                     if action == action_code.LOOKDOWN:
                         # last action is look down
                         sources = [{"from": "human", "value": ""}, {"from": "gpt", "value": ""}]
-                        input_images += [look_down_image]
+                        input_frames.append(frame)
+                        input_images.append(frame.image)
                         messages.append(
                             {'role': 'assistant', 'content': [{'type': 'text', 'text': llm_outputs}]}  # noqa: F405
                         )
@@ -381,18 +398,12 @@ class HabitatVLNEvaluator(DistributedEvaluator):
                         sources[0]["value"] = sources[0]["value"].replace(
                             '<instruction>.', episode.instruction.instruction_text[:-1]
                         )
-                        cur_images = rgb_list[-1:]
-                        if step_id == 0:
-                            history_id = []
-                        else:
-                            history_id = np.unique(
-                                np.linspace(0, step_id - 1, self.num_history, dtype=np.int32)
-                            ).tolist()
-                            placeholder = (DEFAULT_IMAGE_TOKEN + '\n') * len(history_id)
+                        historical = history.select(frame, self.num_history)
+                        if historical:
+                            placeholder = (DEFAULT_IMAGE_TOKEN + '\n') * len(historical)
                             sources[0]["value"] += f' These are your historical observations: {placeholder}.'
-
-                        history_id = sorted(history_id)
-                        input_images = [rgb_list[i] for i in history_id] + cur_images
+                        input_frames = [*historical, frame]
+                        input_images = [entry.image for entry in input_frames]
                         input_img_id = 0
 
                     prompt = random.choice(self.conjunctions) + DEFAULT_IMAGE_TOKEN
@@ -415,11 +426,14 @@ class HabitatVLNEvaluator(DistributedEvaluator):
                     inputs = self.processor(text=[text], images=input_images, return_tensors="pt").to(self.model.device)
 
                     with torch.no_grad():
-                        generation, generated_latents = self.model.generate_with_latents(
-                            **inputs,
-                            max_new_tokens=128,
-                            do_sample=False,
-                        )
+                        kwargs = dict(inputs, max_new_tokens=128, do_sample=False)
+                        kwargs.update(history.generation_kwargs(input_frames, features, anchor_cache))
+                        if planning_memory is None:
+                            generation, generated_latents = self.model.generate_with_latents(**kwargs)
+                        else:
+                            generation, generated_latents = planning_memory.generate(
+                                self.model, frame.frame_id, **kwargs
+                            )
                     output_ids = generation.sequences
 
                     llm_outputs = self.processor.tokenizer.decode(
@@ -427,11 +441,12 @@ class HabitatVLNEvaluator(DistributedEvaluator):
                     )
                     print('step_id:', step_id, 'output text:', llm_outputs)
 
-                    if bool(re.search(r'\d', llm_outputs)):  # output pixel goal
+                    if re.fullmatch(r'\s*\d+\s+\d+\s*', llm_outputs):  # output pixel goal
                         forward_action = 0
                         coord = [int(c) for c in re.findall(r'\d+', llm_outputs)]
 
                         pixel_goal = [int(coord[1]), int(coord[0])]
+                        history.set_anchor(frame)
                         draw_pixel_goal = True
 
                         # look down --> horizontal

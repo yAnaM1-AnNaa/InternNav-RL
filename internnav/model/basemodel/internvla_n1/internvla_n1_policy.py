@@ -18,6 +18,7 @@ from internnav.model.basemodel.internvla_n1.internvla_n1 import (
     InternVLAN1ForCausalLM,
     InternVLAN1ModelConfig,
 )
+from internnav.model.basemodel.internvla_n1.planning_memory import PlanningMemory
 from internnav.model.utils.visual_history import VisualHistory
 from internnav.model.utils.vln_utils import (
     S1Output,
@@ -57,6 +58,7 @@ class InternVLAN1Net(PreTrainedModel):
         self.resize_h = self.model_config.resize_h
 
         self._visual_history = VisualHistory()
+        self._planning_memory = PlanningMemory.from_environment(self.model)
         self._s2_input_frames = []
         self._frame_embedding_cache = FrameEmbeddingCache()
         self._anchor_prefix_cache = AnchorPrefixCache() if os.getenv('INTERNVL_ENABLE_ANCHOR_PREFIX_CACHE') == '1' else None
@@ -101,6 +103,8 @@ class InternVLAN1Net(PreTrainedModel):
             if self._anchor_prefix_cache is not None:
                 self._anchor_prefix_cache = AnchorPrefixCache()
             if not preserve_memory:
+                if self._planning_memory is not None:
+                    self._planning_memory.reset()
                 self._visual_history = VisualHistory()
                 self._frame_embedding_cache = FrameEmbeddingCache()
                 self.episode_idx = 0
@@ -113,20 +117,23 @@ class InternVLAN1Net(PreTrainedModel):
         actions = itertools.chain.from_iterable(actions)
         return list(actions)
 
-    def capture_s2_frame(self, rgb, look_down=False):
+    def capture_s2_frame(self, rgb, look_down=False, *, pose=None):
         with self._history_lock:
             image = Image.fromarray(rgb).convert('RGB')
             if not look_down:
                 image = image.resize((self.resize_w, self.resize_h))
                 self.episode_idx += 1
-            return self._visual_history.capture(image, look_down=look_down)
+            frame = self._visual_history.capture(image, look_down=look_down)
+            if self._planning_memory is not None:
+                self._planning_memory.observe(frame.frame_id, pose)
+            return frame
 
     def step_no_infer(self, rgb, depth, pose):
-        self.capture_s2_frame(rgb)
+        self.capture_s2_frame(rgb, pose=pose)
 
     def _prepare_s2_inputs(self, rgb, depth, pose, instruction, intrinsic, look_down=False, *, frame=None):
         if frame is None:
-            frame = self.capture_s2_frame(rgb, look_down)
+            frame = self.capture_s2_frame(rgb, look_down, pose=pose)
 
         # 2. Prepare input for the model
         if not look_down:
@@ -189,12 +196,11 @@ class InternVLAN1Net(PreTrainedModel):
 
         # 3. Model inference
         with torch.no_grad():
-            generation, trajectory_latents = self.model.generate_with_latents(
-                **inputs,
-                **cache_kwargs,
-                max_new_tokens=128,
-                do_sample=False,
-            )
+            kwargs = dict(inputs, **cache_kwargs, max_new_tokens=128, do_sample=False)
+            if self._planning_memory is None:
+                generation, trajectory_latents = self.model.generate_with_latents(**kwargs)
+            else:
+                generation, trajectory_latents = self._planning_memory.generate(self.model, frame.frame_id, **kwargs)
         output_ids = generation.sequences
         self.llm_output = self.processor.tokenizer.decode(
             output_ids[0][inputs.input_ids.shape[1] :], skip_special_tokens=True
