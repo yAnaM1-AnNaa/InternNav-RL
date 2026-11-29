@@ -18,8 +18,10 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from datetime import datetime
+from enum import Enum
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Dict, List
 from unittest.mock import Mock, patch
 
 import numpy as np
@@ -336,6 +338,42 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(agent.policy.s1_step_latent.call_count, 2)
 
 
+class SimulationInstructionTests(unittest.TestCase):
+    def test_three_part_route_discards_late_motion_and_keeps_episode(self):
+        path = 'internnav/evaluator/vln_distributed_evaluator.py'
+        status = load_definition(path, 'runner_status_code')
+        clock = Mock(side_effect=[0, 1, 2, 3, 7, 8, 9])
+        evaluator_type = load_definition(path, 'VLNDistributedEvaluator', {
+            'DistributedEvaluator': object, 'EvalCfg': object, 'InstructionTask': Task,
+            'runner_status_code': status, 'monotonic': clock, 'time': time.time, 'log': Mock(),
+        })
+        evaluator = evaluator_type.__new__(evaluator_type)
+        evaluator.instruction_tasks = [None]
+        evaluator.eval_config = SimpleNamespace(agent=SimpleNamespace(model_name='internvla_n1'))
+        evaluator.runner_status = np.array([status.NORMAL])
+        evaluator.robot_name = 'h1'
+        evaluator.robot_flash = True
+        evaluator.fake_obs = {}
+        evaluator.agent = Mock()
+        evaluator.agent.step.side_effect = [
+            [{'action': [0], 'ideal_flag': True}],
+            [{'action': [1], 'ideal_flag': True}],
+            [{'action': [0], 'ideal_flag': True}],
+        ]
+        config = {'name': 'route', 'instructions': {'a': 'hall', 'b': 'stairs', 'c': 'door'}, 'total_time': 12}
+        evaluator.start_instruction_tasks([SimpleNamespace(data={'instruction_task': config})], [0])
+        for step, word, expected in [(0, 'hall', 'stand_still'), (1, 'stairs', 'stand_still'), (2, 'door', 'stop')]:
+            obs, actions = evaluator.get_action([{'instruction': ''}], [])
+            self.assertIn(word, obs[0]['instruction'])
+            self.assertEqual(actions.tolist(), [{'h1': {expected: []}}])
+            self.assertEqual(evaluator.instruction_tasks[0].index, step + 1)
+        self.assertEqual(evaluator.agent.reset.call_count, 2)
+        for call in evaluator.agent.reset.call_args_list:
+            self.assertEqual(call.args, ([0],))
+            self.assertEqual(call.kwargs, {'preserve_memory': True})
+        self.assertEqual(evaluator.instruction_tasks[0].step_outcomes, {'a': 'stop', 'b': 'step_timeout', 'c': 'stop'})
+
+
 class HttpInstructionTests(unittest.TestCase):
     @staticmethod
     def post(client, reset=False):
@@ -362,6 +400,20 @@ class HttpInstructionTests(unittest.TestCase):
         self.assertIn('find door', agent.step.call_args.args[3])
         self.assertTrue(self.post(client).json['task_completed'])
         self.assertTrue(task.completed)
+
+    def test_inference_crossing_deadline_discards_trajectory(self):
+        agent = Mock()
+        agent.step.side_effect = [Output(output_trajectory=np.zeros((3, 2))), Output(output_action=[0])]
+        task = Task('route', {'instructions': {'one': 'find chair', 'two': 'find door'}, 'total_time': 10})
+        client = create_app(agent, task).test_client()
+        with patch.dict(create_app.__globals__, time=SimpleNamespace(monotonic=Mock(side_effect=[0, 5, 6, 7, 8]))):
+            self.assertEqual(self.post(client, True).json, {'discrete_action': [0]})
+            agent.reset.assert_called_with(preserve_memory=True)
+            terminal = self.post(client).json
+            self.assertEqual(terminal['step_outcomes'], {'one': 'step_timeout', 'two': 'stop'})
+            self.assertTrue(terminal['task_completed'])
+            self.assertEqual(self.post(client).json, terminal)
+            self.assertEqual(agent.step.call_count, 2)
 
     def test_final_step_timeout_returns_completion(self):
         agent = SimpleNamespace(reset=Mock(), step=Mock(return_value=Output(output_trajectory=np.zeros((3, 2)))))

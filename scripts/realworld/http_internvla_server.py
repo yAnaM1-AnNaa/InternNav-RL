@@ -30,27 +30,19 @@ def create_app(agent, task):
             agent.reset()
             started = True
 
-        if task.deadline is not None and now >= task.deadline:
-            task.index = len(task.steps)
+        changed = task.update(now)
         if task.completed:
-            return jsonify(discrete_action=[0], task_completed=True)
-
-        timed_out = task.step_deadline is not None and now >= task.step_deadline
-        if timed_out:
-            task.advance(now)
+            return jsonify(discrete_action=[0], task_completed=True, step_outcomes=task.step_outcomes)
+        if changed:
             agent.reset(preserve_memory=True)
-            if task.completed:
-                return jsonify(discrete_action=[0], task_completed=True)
 
         image = np.asarray(Image.open(request.files['image'].stream).convert('RGB'))
         depth = np.asarray(Image.open(request.files['depth'].stream).convert('I'), dtype=np.float32) / 10000.0
         inputs = (image, depth, CAMERA_POSE, task.instruction(), CAMERA_INTRINSIC)
         result = agent.step(*inputs)
-        if result.output_action == [0]:
-            # This STOP belongs to the instruction evaluated after any timeout transition.
-            task.advance(time.monotonic())
+        if task.update(time.monotonic(), stopped=result.output_action == [0]):
             if task.completed:
-                return jsonify(discrete_action=[0], task_completed=True)
+                return jsonify(discrete_action=[0], task_completed=True, step_outcomes=task.step_outcomes)
             agent.reset(preserve_memory=True)
             return jsonify(discrete_action=[0])
 
@@ -73,14 +65,14 @@ def main():
     parser.add_argument('--num_history', type=int, default=8)
     parser.add_argument('--plan_step_gap', type=int, default=4)
     parser.add_argument('--port', type=int, default=5801)
-    parser.add_argument('--instruction_file', type=Path, default='/root/rivermind-data/InternNav-RL/scripts/realworld/instructions.yaml')
-    parser.add_argument('--task_name', help='Task in the YAML; defaults to the first one', default='find the trash bin')
+    parser.add_argument('--instruction_file', type=Path, default=Path(__file__).with_name('instructions.yaml'))
+    parser.add_argument('--task_name', help='Task in the YAML; defaults to the first one')
     args = parser.parse_args()
 
     tasks = yaml.safe_load(args.instruction_file.read_text(encoding='utf-8'))
-    name = args.task_name or next(iter(tasks))
     if not tasks:
         parser.error(f'no tasks in {args.instruction_file}')
+    name = args.task_name or next(iter(tasks))
     if name not in tasks:
         parser.error(f'unknown task {name!r}; choose from: {", ".join(tasks)}')
 

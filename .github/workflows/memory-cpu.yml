@@ -25,6 +25,6 @@ jobs:
       - name: Install CPU test dependencies
         run: |
           python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.5.1 torchvision==0.20.1
-          python -m pip install transformers==4.51.0 diffusers==0.33.1 'numpy<2' pillow flask pytest
+          python -m pip install transformers==4.51.0 diffusers==0.33.1 'numpy<2' pillow flask pytest pyyaml
       - name: Check navigation memory and scheduling
-        run: python -m pytest -q tests/unit_test/test_*latent*.py tests/unit_test/test_visual_history.py tests/unit_test/test_frame_embedding_cache.py
+        run: python -m pytest -q tests/unit_test/test_*latent*.py tests/unit_test/test_visual_history.py tests/unit_test/test_frame_embedding_cache.py tests/unit_test/test_instruction_task.py

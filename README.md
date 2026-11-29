@@ -28,6 +28,18 @@ Set `INTERNVL_ENABLE_ANCHOR_PREFIX_CACHE=1` to opt in to reusing decoder keys an
 
 `INTERNVL_SUBINSTRUCTION_HANDOFF` controls which latent initializes the next instruction: `current` (default), `last_coordinate` (the outgoing instruction's last pixel goal, or learned queries when none was produced), or `learned` (reset to learned queries). All modes keep recurrent updates within an instruction.
 
+### Run a three-part route in Isaac Sim
+
+From the repository root, with the H1 assets, R2R val_unseen split and DualVLN checkpoint installed, run:
+
+```bash
+bash scripts/eval/bash/torchrun_eval.sh --config scripts/eval/configs/h1_internvla_n1_async_cfg.py --instruction_file data/eval_multistep_smoke.yaml --task_name bedroom_to_sliding_doors
+```
+
+The example splits trajectory 15, episode 2 into three consecutive instructions and retains its original final goal. The evaluator keeps the robot pose when an intermediate instruction ends. A STOP or step deadline advances to the next instruction; the final STOP or total deadline ends the task. The evaluator and HTTP server check the budget again after inference and discard actions produced past a deadline.
+
+Per-episode metrics and the terminal HTTP response include `step_outcomes`, keyed by YAML instruction name. `stop` records the model's STOP, `step_timeout` a step budget expiring, and `task_timeout` the total budget expiring during that step. `not_run` marks remaining instructions after total timeout. A simulator episode interrupted before task termination can contain `pending` entries. SR and SPL use the source episode's final goal. Intermediate waypoint arrival has no ground-truth label in this example.
+
 ## Usage
 ### eval
 
