@@ -81,3 +81,21 @@ def test_capacity_and_probe():
     assert stats['last_boundary']['coverage'] == 1
     with pytest.raises(ValueError):
         probe(rgb[:-1], poses, set())
+
+
+def test_unlabeled_history_recall_uses_no_future_and_requires_an_eligible_age():
+    from scripts.eval.probe_old_views import retrieve, summarize as aggregate
+    rgb = np.zeros((73, 5, 5, 3), dtype=np.uint8)
+    poses = np.zeros((len(rgb), 3))
+    rows = retrieve(rgb, poses)
+    assert 'age64/nominal' not in rows[0]['bounded']
+    assert rows[-1]['bounded_anchor']['oldest'] == 72
+    assert rows[-1]['coverage_anchor']['age64/strict'] == 1.
+    assert rows[-1]['coverage']['age32/l1'] == 0.
+    rgb[-1] = 255
+    assert rows[:-1] == retrieve(rgb, poses)[:-1]
+    scores = aggregate([dict(scene='a', probes=rows), dict(scene='b', probes=rows)])
+    assert scores['coverage']['age64/nominal']['probes'] == 4
+    assert scores['coverage_anchor']['age1/loose']['ci95'] == [0., 0.]
+    with pytest.raises(ValueError):
+        retrieve(rgb[:-1], poses)

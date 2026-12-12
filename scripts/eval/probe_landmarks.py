@@ -45,7 +45,7 @@ def probe(rgb, poses, transitions, *, stride=6, mode='landmark'):
         if i >= 32 and (i % stride == 0 or i == len(rgb)-1):
             row = dict(index=i)
             for key, h in histories.items():
-                indices = [f.history_index for f in h.select(current[mode], 5)]
+                indices = [f.history_index for f in h.select(current[key], 5)]
                 if len(indices) != 5 or sorted(set(indices)) != indices or indices[-1] >= i:
                     raise ValueError(f'Invalid retrieval {i} {indices}')
                 row[key] = measure(poses[:i], np.asarray(frames), indices, boundary)
