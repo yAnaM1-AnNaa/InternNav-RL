@@ -175,11 +175,12 @@ def _summarize(routes, rng, replicates):
     }
 
 
-def compare(directory_a, directory_b, *, bootstrap_replicates=2000, seed=0, bearing_limit_deg=None):
+def compare(directory_a, directory_b, *, bootstrap_replicates=2000, seed=0, bearing_limit_deg=None,
+            bearing_mode='scale'):
     """Score common frames after causal replay, with no time-lag inference."""
     if type(bootstrap_replicates) is not int or bootstrap_replicates < 0 or type(seed) is not int or seed < 0:
         raise ValueError("Bootstrap replicates and seed must be nonnegative integers")
-    adaptive_config = AdaptivePrefixConfig(bearing_limit_deg=bearing_limit_deg)
+    adaptive_config = AdaptivePrefixConfig(bearing_limit_deg=bearing_limit_deg, bearing_mode=bearing_mode)
     same_directory = Path(directory_a).resolve() == Path(directory_b).resolve()
     paths_a = _recording_paths(directory_a)
     paths_b = paths_a if same_directory else _recording_paths(directory_b)
@@ -211,6 +212,7 @@ def compare(directory_a, directory_b, *, bootstrap_replicates=2000, seed=0, bear
         "bootstrap_replicates": bootstrap_replicates,
         "bootstrap_seed": seed,
         **({"bearing_limit_deg": bearing_limit_deg} if bearing_limit_deg is not None else {}),
+        **({"bearing_mode": bearing_mode} if bearing_mode != 'scale' else {}),
         "methods": list(METHODS),
         "definitions": {
             "heading": "Signed chord angle from the current body yaw to the 0.5 m arc-length station; experts start at the matching observation index.",
@@ -239,12 +241,13 @@ def main():
     parser.add_argument("--b", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--bearing-limit-deg", type=float, help="Maximum adaptive bearing change at 0.5 m")
+    parser.add_argument("--bearing-mode", choices=("scale", "rotate"), default="scale")
     parser.add_argument("--bootstrap-replicates", type=int, default=2000)
     parser.add_argument("--seed", type=int, default=0)
     args = parser.parse_args()
     try:
         report = compare(args.a, args.b, bootstrap_replicates=args.bootstrap_replicates, seed=args.seed,
-                         bearing_limit_deg=args.bearing_limit_deg)
+                         bearing_limit_deg=args.bearing_limit_deg, bearing_mode=args.bearing_mode)
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     except (OSError, ValueError) as error:

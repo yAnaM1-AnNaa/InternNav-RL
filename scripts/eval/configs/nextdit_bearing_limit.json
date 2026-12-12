@@ -1,0 +1,7 @@
+{
+  "samples": 32,
+  "steps": 4,
+  "adaptive_prefix": {
+    "bearing_limit_deg": 1
+  }
+}

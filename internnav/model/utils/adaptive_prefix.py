@@ -22,11 +22,16 @@ class AdaptivePrefixConfig:
     spread_scale: float = 1.5
     cross_track_restore: float = 0.25
     bearing_limit_deg: float | None = None
+    bearing_mode: str = 'scale'
 
     def __post_init__(self):
         for field in fields(self):
             name = field.name
             value = getattr(self, name)
+            if name == 'bearing_mode':
+                if value not in ('scale', 'rotate') or (value == 'rotate' and self.bearing_limit_deg is None):
+                    raise ValueError('bearing_mode must be scale or rotate (with a bearing limit)')
+                continue
             if name == "bearing_limit_deg" and value is None:
                 continue
             if type(value) not in (float, int) or not np.isfinite(value):
@@ -104,6 +109,35 @@ def _limit_bearing(mean, distance, correction, blend, limit):
     return mean
 
 
+def _rotate_prefix(mean, distance, blend, horizon, limit):
+    """Lock the current command's bearing without attenuating the entire prefix.
+
+    Rigidly rotate through the first vertex at or beyond the station. This keeps
+    all preceding segment lengths, so the interpolated point rotates exactly.
+    Fade the rotation out before the end of the correction horizon.
+    """
+    target = _station_bearing(mean, distance)
+    arc = _arc(blend)
+    proposed = _station_bearing(blend, arc)
+    if target is None or proposed is None:
+        return mean
+    delta = (target - proposed + np.pi) % (2*np.pi) - np.pi
+    excess = abs(delta) - np.deg2rad(limit)
+    if excess <= 0:
+        return blend
+    end = np.searchsorted(arc, _BEARING_STATION_M)
+    start = distance[end]
+    if start >= horizon - 1e-6 or excess > np.pi/6:
+        return mean
+    t = np.clip((distance - start) / (horizon - start), 0., 1.)
+    angle = np.copysign(excess, delta) * (1 - t*t*(3 - 2*t))
+    c, s = np.cos(angle), np.sin(angle)
+    x, y = blend.T
+    result = np.column_stack((c*x - s*y, s*x + c*y))
+    change = _bearing_difference(result, target)
+    return result if change is not None and change <= limit + 1e-8 else mean
+
+
 def blend_prefix(mean, candidates, pose, previous_world, previous_pose, config, *, min_length_m, max_step_m):
     """Return an ego-frame mean path with a causal prefix correction.
 
@@ -152,7 +186,9 @@ def blend_prefix(mean, candidates, pose, previous_world, previous_pose, config, 
     gain = config.max_blend * motion_support * max(0.0, track_support) * prior_support * taper
     correction = gain[:, None] * (reference[len(stations):] - mean)
     blend = mean + correction
-    if config.bearing_limit_deg is not None:
+    if config.bearing_mode == 'rotate':
+        blend = _rotate_prefix(mean, distance, blend, horizon, config.bearing_limit_deg)
+    elif config.bearing_limit_deg is not None:
         blend = _limit_bearing(mean, distance, correction, blend, config.bearing_limit_deg)
     steps = np.linalg.norm(np.diff(blend, axis=0), axis=1)
     if steps.max() <= max_step_m and steps.sum() >= min_length_m:

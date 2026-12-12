@@ -1,0 +1,8 @@
+{
+  "samples": 32,
+  "steps": 4,
+  "adaptive_prefix": {
+    "bearing_limit_deg": 0,
+    "bearing_mode": "rotate"
+  }
+}

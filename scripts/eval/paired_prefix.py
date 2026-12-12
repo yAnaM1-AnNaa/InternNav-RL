@@ -184,13 +184,13 @@ def _aggregate(supports, rng, replicates, same_directory):
 
 
 def compare(directory_a, directory_b, *, turn_threshold_deg=5.0, late_after_s=10.0,
-            bootstrap_replicates=2000, seed=0, bearing_limit_deg=None):
+            bootstrap_replicates=2000, seed=0, bearing_limit_deg=None, bearing_mode='scale'):
     """Run each policy on its original sequence and then pair observations."""
     if not all(np.isfinite(value) and value > 0 for value in (turn_threshold_deg, late_after_s)):
         raise ValueError("Turn and late thresholds must be positive and finite")
     if type(bootstrap_replicates) is not int or bootstrap_replicates < 0 or type(seed) is not int or seed < 0:
         raise ValueError("Bootstrap replicates and seed must be nonnegative integers")
-    adaptive_config = AdaptivePrefixConfig(bearing_limit_deg=bearing_limit_deg)
+    adaptive_config = AdaptivePrefixConfig(bearing_limit_deg=bearing_limit_deg, bearing_mode=bearing_mode)
     same_directory = Path(directory_a).resolve() == Path(directory_b).resolve()
     paths_a = _recording_paths(directory_a)
     paths_b = paths_a if same_directory else _recording_paths(directory_b)
@@ -226,6 +226,7 @@ def compare(directory_a, directory_b, *, turn_threshold_deg=5.0, late_after_s=10
         "bootstrap_replicates": bootstrap_replicates,
         "bootstrap_seed": seed,
         **({"bearing_limit_deg": bearing_limit_deg} if bearing_limit_deg is not None else {}),
+        **({"bearing_mode": bearing_mode} if bearing_mode != 'scale' else {}),
         "same_directory": same_directory,
         "definitions": {
             "matching": "Score each original stream. Match expert observations by index and prefix pairs by both original endpoints.",
@@ -252,13 +253,14 @@ def main():
     parser.add_argument("--turn-threshold-deg", type=float, default=5.0)
     parser.add_argument("--late-after-s", type=float, default=10.0)
     parser.add_argument("--bearing-limit-deg", type=float, help="Maximum adaptive bearing change at 0.5 m")
+    parser.add_argument("--bearing-mode", choices=("scale", "rotate"), default="scale")
     parser.add_argument("--bootstrap-replicates", type=int, default=2000)
     parser.add_argument("--seed", type=int, default=0)
     args = parser.parse_args()
     try:
         report = compare(args.a, args.b, turn_threshold_deg=args.turn_threshold_deg, late_after_s=args.late_after_s,
                          bootstrap_replicates=args.bootstrap_replicates, seed=args.seed,
-                         bearing_limit_deg=args.bearing_limit_deg)
+                         bearing_limit_deg=args.bearing_limit_deg, bearing_mode=args.bearing_mode)
         args.output.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     except (OSError, ValueError) as error:
         parser.error(str(error))
