@@ -38,6 +38,38 @@ def _recording(directory, scene, route, *, indices=(0, 1, 3, 4, 5), interrupt=Fa
     return file
 
 
+def test_command_block_matches_the_emitted_controller_and_rejects_bad_sizes():
+    import torch
+    from internnav.model.utils.adaptive_prefix import command_block
+    from internnav.model.utils.vln_utils import traj_to_actions
+    rng = np.random.default_rng(9)
+    curves = [_path(np.deg2rad(7.5 + delta)) for delta in (-1e-5, 0., 1e-5)]
+    curves += [np.zeros((33, 2)), _path(0.) * .125]
+    for _ in range(40):
+        steps = rng.normal([.03, 0.], [.02, .03], size=(32, 2))
+        curves.append(np.vstack([np.zeros(2), steps.cumsum(axis=0)]))
+    for path in curves:
+        delta = torch.zeros(1, 32, 3)
+        delta[0, :, :2] = torch.tensor(4*np.diff(path, axis=0))
+        actual = traj_to_actions(delta)
+        for count in range(1, 5):
+            assert command_block(path, count) == actual[:count]
+    for bad in (True, .5, 5, -1):
+        with pytest.raises(ValueError):
+            AdaptivePrefixConfig(preserve_actions=bad)
+
+
+def test_preserve_motion_block_roundtrips_through_the_online_selector(tmp_path):
+    from scripts.eval.exported_actions import evaluate
+    _recording(tmp_path, 'a', '1')
+    _recording(tmp_path, 'b', '2', offset=.3)
+    result = evaluate(tmp_path)
+    assert result['counts']['frames'] == result['counts']['common'] == 10
+    assert result['counts']['block_block_change'] == 0
+    assert result['summary']['prefix_m']['scenes'] == 2
+    assert not any(result['rejected'].values())
+
+
 def test_advancing_and_rotating_reprojects_the_same_world_path():
     first_pose = np.array([2.0, -1.0, np.pi / 3])
     world = _path() @ _rotation(first_pose[2]).T + first_pose[:2]

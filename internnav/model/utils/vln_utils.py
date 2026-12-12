@@ -60,6 +60,59 @@ def chunk_token(dp_actions):
     return out_list
 
 
+def trajectory_to_discrete_actions_close_to_goal(trajectory, step_size=0.25, turn_angle_deg=15, lookahead=4,
+                                                  *, max_actions=None):
+    """Run the same discrete controller, optionally returning just the first action block."""
+    if max_actions is not None and (type(max_actions) is not int or max_actions <= 0):
+        raise ValueError('max_actions must be a positive integer')
+    actions = []
+    yaw = 0.0
+    pos = trajectory[0]
+    turn_angle_rad = np.deg2rad(turn_angle_deg)
+    traj = trajectory
+    goal = trajectory[-1]
+
+    def normalize_angle(angle):
+        return (angle + np.pi) % (2 * np.pi) - np.pi
+
+    while np.linalg.norm(pos - goal) > 0.2:
+        # Find the nearest trajectory point index to current position
+        dists = np.linalg.norm(traj - pos, axis=1)
+        nearest_idx = np.argmin(dists)
+        # Look ahead a bit (not exceeding trajectory end)
+        target_idx = min(nearest_idx + lookahead, len(traj) - 1)
+        target = traj[target_idx]
+        # Target direction
+        target_dir = target - pos
+        if np.linalg.norm(target_dir) < 1e-6:
+            break
+        target_yaw = np.arctan2(target_dir[1], target_dir[0])
+        # Difference between current yaw and target yaw
+        delta_yaw = normalize_angle(target_yaw - yaw)
+        n_turns = int(round(delta_yaw / turn_angle_rad))
+        if n_turns > 0:
+            actions += [2] * n_turns
+        elif n_turns < 0:
+            actions += [3] * (-n_turns)
+        if max_actions is not None and len(actions) >= max_actions:
+            return actions[:max_actions]
+        yaw = normalize_angle(yaw + n_turns * turn_angle_rad)
+
+        # Move forward one step
+        next_pos = pos + step_size * np.array([np.cos(yaw), np.sin(yaw)])
+
+        # If moving forward one step makes us farther from goal, stop
+        if np.linalg.norm(next_pos - goal) > np.linalg.norm(pos - goal):
+            break
+
+        actions.append(1)
+        if max_actions is not None and len(actions) >= max_actions:
+            return actions[:max_actions]
+        pos = next_pos
+
+    return actions
+
+
 def traj_to_actions(dp_actions, use_discrate_action=True, *, return_trajectory=False):
     def reconstruct_xy_from_delta(delta_xyt):
         """
@@ -80,50 +133,6 @@ def traj_to_actions(dp_actions, use_discrate_action=True, *, return_trajectory=F
         xy[:, 1:] = start_xy[:, None, :] + cumsum_xy
 
         return xy
-
-    def trajectory_to_discrete_actions_close_to_goal(trajectory, step_size=0.25, turn_angle_deg=15, lookahead=4):
-        actions = []
-        yaw = 0.0
-        pos = trajectory[0]
-        turn_angle_rad = np.deg2rad(turn_angle_deg)
-        traj = trajectory
-        goal = trajectory[-1]
-
-        def normalize_angle(angle):
-            return (angle + np.pi) % (2 * np.pi) - np.pi
-
-        while np.linalg.norm(pos - goal) > 0.2:
-            # Find the nearest trajectory point index to current position
-            dists = np.linalg.norm(traj - pos, axis=1)
-            nearest_idx = np.argmin(dists)
-            # Look ahead a bit (not exceeding trajectory end)
-            target_idx = min(nearest_idx + lookahead, len(traj) - 1)
-            target = traj[target_idx]
-            # Target direction
-            target_dir = target - pos
-            if np.linalg.norm(target_dir) < 1e-6:
-                break
-            target_yaw = np.arctan2(target_dir[1], target_dir[0])
-            # Difference between current yaw and target yaw
-            delta_yaw = normalize_angle(target_yaw - yaw)
-            n_turns = int(round(delta_yaw / turn_angle_rad))
-            if n_turns > 0:
-                actions += [2] * n_turns
-            elif n_turns < 0:
-                actions += [3] * (-n_turns)
-            yaw = normalize_angle(yaw + n_turns * turn_angle_rad)
-
-            # Move forward one step
-            next_pos = pos + step_size * np.array([np.cos(yaw), np.sin(yaw)])
-
-            # If moving forward one step makes us farther from goal, stop
-            if np.linalg.norm(next_pos - goal) > np.linalg.norm(pos - goal):
-                break
-
-            actions.append(1)
-            pos = next_pos
-
-        return actions
 
     # unnormalize
     dp_actions[:, :, :2] /= 4.0

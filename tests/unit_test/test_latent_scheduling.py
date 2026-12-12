@@ -31,6 +31,7 @@ from PIL import Image
 
 from internnav.model.basemodel.internvla_n1.planning_memory import isaac_planar_pose
 from internnav.model.utils.visual_history import VisualHistory
+from internnav.model.utils.vln_utils import traj_to_actions
 from internnav.utils.sys1_inputs import Sys1Inputs
 from internnav.utils.trajectory_metrics import trajectory_prefix_error
 
@@ -68,7 +69,6 @@ def load_definition(path, name, extra=None):
     return namespace[name]
 
 
-traj_to_actions = load_definition('internnav/model/utils/vln_utils.py', 'traj_to_actions')
 RealAgent = load_definition('internnav/agent/internvla_n1_agent_realworld.py', 'InternVLAN1AsyncAgent')
 SimAgent = load_definition('internnav/agent/internvla_n1_agent.py', 'InternVLAN1Agent')
 create_app = load_definition('scripts/realworld/http_internvla_server.py', 'create_app',

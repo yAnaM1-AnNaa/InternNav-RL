@@ -24,11 +24,16 @@ class AdaptivePrefixConfig:
     bearing_limit_deg: float | None = None
     bearing_mode: str = 'scale'
     preserve_initial_turn: bool = False
+    preserve_actions: int = 0
 
     def __post_init__(self):
         for field in fields(self):
             name = field.name
             value = getattr(self, name)
+            if name == 'preserve_actions':
+                if type(value) is not int or not 0 <= value <= 4:
+                    raise ValueError('preserve_actions must be an integer between 0 and 4')
+                continue
             if name == 'preserve_initial_turn':
                 if type(value) is not bool:
                     raise ValueError('preserve_initial_turn must be boolean')
@@ -179,6 +184,46 @@ def _keep_initial_turn(mean, distance, blend, limit):
     return accepted
 
 
+def command_block(path, count):
+    """Preview the actual float32 delta export and discrete controller for a single mean path."""
+    from .vln_utils import trajectory_to_discrete_actions_close_to_goal
+    if type(count) is not int or not 1 <= count <= 4:
+        raise ValueError('Expected a one-to-four-command block')
+    # TrajectorySelector exports XY deltas at scale 4 as float32. traj_to_actions divides
+    # by 4, cumulatively sums in float32, then stores positions in a float64 array.
+    increments = (np.diff(path, axis=0) * 4.).astype(np.float32) / 4.
+    emitted = np.zeros(path.shape, dtype=np.float64)
+    emitted[1:] = increments.cumsum(axis=0)
+    return trajectory_to_discrete_actions_close_to_goal(emitted, max_actions=count)
+
+
+def _keep_block(mean, distance, blend, config):
+    if np.array_equal(mean, blend):
+        return mean
+    count, limit = config.preserve_actions, config.bearing_limit_deg
+    target = command_block(mean, count)
+    if command_block(blend, count) == target:
+        return blend
+    bearing = _station_bearing(mean, distance) if limit is not None else None
+    first = initial_turn_ticks(mean) if config.preserve_initial_turn else None
+    # A quantized controller can be discontinuous. Only accept gains explicitly checked.
+    low, high, accepted = 0., 1., mean
+    for _ in range(_BEARING_ATTEMPTS):
+        gain = (low + high)/2
+        trial = mean + gain*(blend-mean)
+        valid = command_block(trial, count) == target
+        if valid and config.preserve_initial_turn:
+            valid = initial_turn_ticks(trial) == first
+        if valid and limit is not None:
+            change = _bearing_difference(trial, bearing) if bearing is not None else None
+            valid = change is not None and change <= limit + 1e-8
+        if valid:
+            low, accepted = gain, trial
+        else:
+            high = gain
+    return accepted
+
+
 def blend_prefix(mean, candidates, pose, previous_world, previous_pose, config, *, min_length_m, max_step_m):
     """Return an ego-frame mean path with a causal prefix correction.
 
@@ -233,6 +278,8 @@ def blend_prefix(mean, candidates, pose, previous_world, previous_pose, config, 
         blend = _limit_bearing(mean, distance, correction, blend, config.bearing_limit_deg)
     if config.preserve_initial_turn:
         blend = _keep_initial_turn(mean, distance, blend, config.bearing_limit_deg)
+    if config.preserve_actions:
+        blend = _keep_block(mean, distance, blend, config)
     steps = np.linalg.norm(np.diff(blend, axis=0), axis=1)
     if steps.max() <= max_step_m and steps.sum() >= min_length_m:
         return blend
