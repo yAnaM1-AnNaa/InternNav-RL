@@ -9,10 +9,11 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from scripts.eval.interactive_policy import Hierarchy, Straight, split_sentences
+from scripts.eval.interactive_policy import Hierarchy, Navigation, Straight, split_sentences
 from scripts.eval.interactive_vln import (
     Episode, Observation, landmarks, relative_pose, route_episodes, run_episode, score, select_tasks,
 )
+from scripts.eval.interactive_vln import World as HabitatWorld
 from scripts.eval.run_interactive import write_record
 from scripts.eval.summarize_interactive import check, read_arm, summarize
 
@@ -128,6 +129,36 @@ def test_distance_subgroup_does_not_mask_missing_pairs():
         summarize(dict(base=a, subset={'a/0': a['a/0']}), min_start_m=10.)
     with pytest.raises(ValueError):
         summarize(dict(base=a), min_start_m=float('nan'))
+
+
+def test_camera_pitch_restored_on_render_error_and_repeated_view_is_bounded():
+    pitch = []
+    stub = SimpleNamespace(sim=SimpleNamespace(step=lambda action: pitch.append(action)),
+                           image=lambda s: 1/0)
+    with pytest.raises(ZeroDivisionError):
+        HabitatWorld.down_view(stub, 2)
+    assert pitch == ['look_down']*4 + ['look_up']*4
+    with pytest.raises(ValueError):
+        HabitatWorld.down_view(stub, 4)
+    obs = Observation(None, (0., 0., 0.), 0, False, 0.)
+    calls = []
+    agent = SimpleNamespace(_capture_s2_frame=lambda *a, **kw: None, _s2_input_frames=[], device='cpu')
+    nav = Navigation(agent)
+    agent.reset = lambda: None
+    for answers, outcome, levels in [(['↓', '↓', 'STOP'], 'stop', [1, 2]),
+                                    (['↓']*4, 'invalid_plan', [1, 2, 3])]:
+        nav.reset(42)
+        calls.clear()
+
+        def step(*args, **kwargs):
+            agent.llm_output = answers.pop(0)
+            return None, None, None
+
+        agent.step_s2 = step
+        info = {}
+        assert nav.move(obs, 'Visit the desk.', calls.append, info) == outcome
+        assert calls == levels
+        assert len(info['queries'][0]['down_replies']) == len(levels)
 
 
 def test_metric_language_is_blind_and_bounded():

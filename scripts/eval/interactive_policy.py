@@ -28,7 +28,10 @@ def split_sentences(text):
 
 class Navigation:
     """A fresh waypoint query after at most four primitive actions."""
-    def __init__(self, agent):
+    def __init__(self, agent, *, down_limit=3):
+        if type(down_limit) is not int or not 1 <= down_limit <= 3:
+            raise ValueError('down_limit must be in [1, 3]')
+        self.down_limit = down_limit
         self.agent = agent
 
     def reset(self, seed):
@@ -61,13 +64,19 @@ class Navigation:
         text = agent.llm_output.strip()
         query['reply'] = text
         down = None
-        if text == '↓':
-            down = down_view()
+        for level in range(1, self.down_limit+1):
+            if text != '↓':
+                break
+            down = down_view(level)
             action, latent, pixel = agent.step_s2(down, None, obs.pose, instruction, None, look_down=True)
             text = agent.llm_output.strip()
             query['down_reply'] = text
+            query.setdefault('down_replies', []).append(text)
         query['ms'] = (time.monotonic() - start) * 1000
         kind = reply_kind(text)
+        if text == '↓':
+            query['look_limit'] = True
+            return 'invalid_plan'
         if action == [0] or kind == 'stop':
             return 'stop'
         if kind == 'arrow':

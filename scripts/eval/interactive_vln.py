@@ -141,14 +141,18 @@ class World:
         position = np.asarray(state['position']) + [0., self.height, 0.]
         return self.renderer.render(position, rotation)[0]
 
-    def down_view(self):
-        self.sim.step('look_down')
-        state = self.sim.step('look_down')
+    def down_view(self, level=1):
+        if type(level) is not int or not 1 <= level <= 3:
+            raise ValueError('Expected a 30, 60 or 90 degree downward view')
+        applied = 0
         try:
+            for _ in range(2*level):
+                state = self.sim.step('look_down')
+                applied += 1
             return self.image(state)
         finally:
-            self.sim.step('look_up')
-            self.sim.step('look_up')
+            for _ in range(applied):
+                self.sim.step('look_up')
 
     def __enter__(self):
         return self
@@ -218,6 +222,8 @@ def run_episode(world, task, policy, *, seed, budget, human=False, capture=None)
         traveled += state['distance']
         positions.append(state['position'])
         item.update(collided=state['collided'], moved_m=state['distance'])
+        if state.get('off_mesh'):
+            item['off_mesh'] = True
     else:
         status = 'timeout'
     distances = [sim.geodesic(p, task.goal) for p in positions]

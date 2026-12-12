@@ -88,8 +88,10 @@ def metrics(r):
     stats = r['stats']
     values = {k: float(v) for k, v in stats.items() if k != 'status'}
     values.update({name: float(stats['status'] == name) for name in sorted(TERMINAL)})
-    values.update(s2=len(queries)+sum('down_reply' in q for q in queries),
-                  look_down=sum('down_reply' in q for q in queries),
+    look_down = sum(len(q['down_replies']) if 'down_replies' in q else 'down_reply' in q for q in queries)
+    values.update(s2=len(queries)+look_down, look_down=look_down,
+                  off_mesh=sum(e.get('off_mesh', False) for e in r['events']),
+                  look_limit=sum(q.get('look_limit', False) for q in queries),
                   dit=sum('dit_ms' in q or q.get('dit_rejection', False) for q in queries),
                   empty_path=sum(q.get('empty_path', False) for q in queries),
                   plans=len(plans), replans=max(0, len(plans)-1),
@@ -136,6 +138,9 @@ def summarize(arms, *, expected_scenes=None, seed=42, draws=10000, min_start_m=0
             raise ValueError(f'Unpaired tasks for {name}')
         for uid, r in records.items():
             ref = baseline[uid]
+            if r['config'].get('model') and ref['config'].get('model'):
+                if ref['config'].get('down_limit', 1) != r['config'].get('down_limit', 1):
+                    raise ValueError('Mismatched camera look-down limits')
             if (any(r[k] != ref[k] for k in ('task', 'seed', 'rank')) or
                     any(r['config'][k] != ref['config'][k]
                         for k in ('budget', 'manifest', 'dataset', 'protocol', 'keep_near')) or

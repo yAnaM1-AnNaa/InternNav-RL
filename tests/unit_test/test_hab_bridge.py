@@ -48,6 +48,19 @@ def test_continuous_motion_stops_at_collision():
     np.testing.assert_allclose(result["rotation"], (0, 2**-0.5, 0, 2**-0.5))
 
 
+def test_off_mesh_contact_keeps_last_valid_pose_and_counts_stall():
+    pathfinder = FlatPathfinder()
+    pathfinder.try_step_no_sliding = lambda origin, goal: goal
+    controller = _Controller(pathfinder)
+    controller.reset((0, 0, 0), 0, 0)
+    result = controller.move(1, 0, 0.25)
+    assert result['off_mesh'] and result['collided']
+    assert result['distance'] == .25
+    assert result['position'] == (0., 0., -.25)
+    assert controller.step('move_forward')['distance'] == 0.
+    assert not controller.step('turn_left')['off_mesh']
+
+
 def test_worker_transport_and_queries(tmp_path, monkeypatch):
     # Exercise the real subprocess protocol with a deterministic Habitat stand-in.
     (tmp_path / "habitat_sim.py").write_text(

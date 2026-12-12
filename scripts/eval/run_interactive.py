@@ -38,6 +38,8 @@ def config(args, budget):
                   manifest=fingerprint(args.episodes), keep_near=args.keep_near, switches=flags())
     if args.adapter:
         record['adapter'] = fingerprint(args.adapter)
+    if args.model:
+        record['down_limit'] = args.down_limit
     for key in ('PLANNING_MEMORY_ADAPTER', 'TRAJECTORY_CONFIG'):
         path = os.getenv('INTERNVL_' + key)
         if path:
@@ -61,7 +63,7 @@ def bind_policies(args):
 
     torch.manual_seed(args.seed)
     agent = load_agent(args.model, args.device)
-    nav = Navigation(agent)
+    nav = Navigation(agent, down_limit=args.down_limit)
     planner = None
     if {'lora', 'history_free'} & set(args.arms):
         if not args.adapter or os.getenv('INTERNVL_GOAL_MODEL'):
@@ -104,6 +106,7 @@ def main():
     parser.add_argument('--budget', type=int)
     parser.add_argument('--keep-near', action='store_true')
     parser.add_argument('--capture-stride', type=int, default=0)
+    parser.add_argument('--down-limit', type=int, choices=(1, 2, 3), default=3)
     parser.add_argument('--resume', action='store_true')
     args = parser.parse_args()
     if args.skip < 0 or args.capture_stride < 0 or (args.limit is not None and args.limit <= args.skip):

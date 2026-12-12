@@ -189,6 +189,7 @@ class _Controller:
         trajectory = [start]
         traveled = 0.
         collided = False
+        off_mesh = False
         forward_x, forward_z = -math.sin(self.yaw), -math.cos(self.yaw)
         increments = math.ceil(distance / step_size)
         for index in range(increments):
@@ -196,6 +197,12 @@ class _Controller:
             x, y, z = self.position
             desired = (x + length * forward_x, y, z + length * forward_z)
             actual = _point(self.pathfinder.try_step_no_sliding(self.position, desired))
+            # Habitat can return a point on a polygon edge that its own path
+            # queries reject. Do not snap across a wall or lose the episode.
+            if not self.is_navigable(actual):
+                off_mesh = collided = True
+                trajectory.append(self.position)
+                break
             traveled += math.dist(self.position, actual)
             self.position = actual
             trajectory.append(actual)
@@ -203,7 +210,7 @@ class _Controller:
             if math.hypot(actual[0] - desired[0], actual[2] - desired[2]) > 1e-4:
                 collided = True
                 break
-        return self._movement(start, collided, traveled, trajectory)
+        return dict(self._movement(start, collided, traveled, trajectory), off_mesh=off_mesh)
 
     def _path(self, start, goal):
         import habitat_sim
