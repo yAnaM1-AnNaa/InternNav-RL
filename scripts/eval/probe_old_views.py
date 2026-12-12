@@ -15,13 +15,13 @@ from internnav.model.utils.visual_history import VisualHistory
 from scripts.eval.run_interactive import write_record
 
 
-def retrieve(pixels, poses, *, stride=6):
+def retrieve(pixels, poses, *, stride=6, candidate='coverage'):
     """All conditions see the same images and odometry, with either zero anchors or one at t=0."""
     if len(pixels) != len(poses) or poses.shape[1:] != (3,) or not np.isfinite(poses).all() or stride < 1:
         raise ValueError('Need matching RGB and 2D odometry')
     banks = {}
     for anchor in (False, True):
-        for mode in ('bounded', 'coverage'):
+        for mode in ('bounded', candidate):
             with patch.dict(os.environ, INTERNVL_VISUAL_HISTORY_MODE=mode):
                 banks[mode, anchor] = VisualHistory()
     thumbnails = []
@@ -58,11 +58,11 @@ def retrieve(pixels, poses, *, stride=6):
     return outputs
 
 
-def summarize(rows):
+def summarize(rows, candidate='coverage'):
     results = {}
     for suffix in ('', '_anchor'):
         baseline = 'bounded' + suffix
-        mode = 'coverage' + suffix
+        mode = candidate + suffix
         keys = sorted({k for route in rows for row in route['probes'] for k in row[baseline]})
         table = {}
         for metric in keys:
@@ -78,14 +78,14 @@ def summarize(rows):
             delta = means[:, 1] - means[:, 0]
             bootstrap = np.random.default_rng(42).choice(delta, size=(5000, len(delta))).mean(axis=1)
             table[metric] = dict(routes=sum(map(len, scenes.values())), scenes=len(scenes), probes=n,
-                                 bounded=float(means[:, 0].mean()), coverage=float(means[:, 1].mean()),
+                                 bounded=float(means[:, 0].mean()), **{candidate: float(means[:, 1].mean())},
                                  difference=float(delta.mean()),
                                  ci95=np.quantile(bootstrap, [.025, .975]).tolist() if len(scenes) >= 2 else None)
         results[mode] = table
     return results
 
 
-def run(episodes, root):
+def run(episodes, root, candidate='coverage'):
     keys = set()
     for line in episodes.read_text(encoding='utf8').splitlines():
         item = json.loads(line)
@@ -100,11 +100,11 @@ def run(episodes, root):
         rgb = np.load(folder / 'rgb.npy', mmap_mode='r', allow_pickle=False)
         with np.load(folder / 'state.npz', allow_pickle=False) as data:
             pose = data['poses']
-        probes = retrieve(rgb, pose)
+        probes = retrieve(rgb, pose, candidate=candidate)
         rows.append(dict(scene=scene, route=route, frames=len(rgb), probes=probes))
         if len(rows) % 25 == 0:
             print('processed', len(rows), 'of', len(keys), flush=True)
-    return dict(summary=summarize(rows), routes=rows)
+    return dict(summary=summarize(rows, candidate), routes=rows)
 
 
 if __name__ == '__main__':
@@ -112,8 +112,9 @@ if __name__ == '__main__':
     parser.add_argument('--episodes', required=True, type=Path, nargs='+')
     parser.add_argument('--routes', required=True, type=Path)
     parser.add_argument('--output', required=True, type=Path)
+    parser.add_argument('--mode', choices=['coverage', 'coverage_start'], default='coverage')
     args = parser.parse_args()
     for i, path in enumerate(args.episodes):
-        report = run(path, args.routes)
+        report = run(path, args.routes, args.mode)
         write_record(args.output / f'{i}.json', report)
-        print(path, report['summary']['coverage'].get('age64/nominal'), flush=True)
+        print(path, report['summary'][args.mode].get('age64/nominal'), flush=True)

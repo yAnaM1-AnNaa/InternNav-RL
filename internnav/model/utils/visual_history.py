@@ -23,13 +23,13 @@ class VisualHistory:
 
     def __init__(self):
         mode = os.getenv('INTERNVL_VISUAL_HISTORY_MODE', 'bounded')
-        if mode not in ('bounded', 'uniform', 'landmark', 'coverage'):
-            raise ValueError('INTERNVL_VISUAL_HISTORY_MODE must be bounded, uniform, landmark or coverage')
+        if mode not in ('bounded', 'uniform', 'landmark', 'coverage', 'coverage_start'):
+            raise ValueError('INTERNVL_VISUAL_HISTORY_MODE must be bounded, uniform, landmark, coverage or coverage_start')
         self._bounded = mode != 'uniform'
         self.landmarks = None
-        if mode in ('landmark', 'coverage'):
+        if mode in ('landmark', 'coverage', 'coverage_start'):
             from .landmark_memory import LandmarkMemory
-            self.landmarks = LandmarkMemory(coverage=mode == 'coverage')
+            self.landmarks = LandmarkMemory(coverage=mode != 'landmark', keep_start=mode == 'coverage_start')
         self._recent = deque() if self._bounded else []
         self._archive = []
         self._archive_stride = 1

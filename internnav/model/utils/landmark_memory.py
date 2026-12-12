@@ -46,11 +46,12 @@ def _distances(views):
 
 class LandmarkMemory:
     """Retain a spatially and visually diverse subset, plus recent subtask boundaries."""
-    def __init__(self, capacity=24, *, coverage=False):
+    def __init__(self, capacity=24, *, coverage=False, keep_start=False):
         if capacity < 6:
             raise ValueError('Landmark capacity must be at least six')
         self.capacity = capacity
         self.coverage = coverage
+        self.keep_start = keep_start
         self.views = []
         self.mass = []
         self.boundaries = []
@@ -123,7 +124,9 @@ class LandmarkMemory:
             selected.append(keys.index(anchor.frame_id))
         # Preserve the nearest past frame and the most recent completed subtask.
         required = [len(keys)-1, *[keys.index(k) for k in self.boundaries[-1:] if k in keys]]
-        if not self.coverage:
+        if not self.coverage or (self.keep_start and not pinned):
+            # A live waypoint anchor takes priority. Without one, distant starts can be
+            # underrepresented when the agent spent a long time near the current location.
             required.append(0)
         for index in required:
             if index not in selected and len(selected) < budget:

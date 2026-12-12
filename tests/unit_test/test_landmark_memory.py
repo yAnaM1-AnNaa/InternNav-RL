@@ -10,7 +10,7 @@ from internnav.model.utils.visual_history import VisualHistory
 from scripts.eval.probe_landmarks import probe, summarize
 
 
-@pytest.fixture(params=['landmark', 'coverage'])
+@pytest.fixture(params=['landmark', 'coverage', 'coverage_start'])
 def memory(monkeypatch, request):
     monkeypatch.setenv('INTERNVL_VISUAL_HISTORY_MODE', request.param)
     return VisualHistory()
@@ -49,6 +49,22 @@ def test_snapshot_ignores_late_observations_and_evictions(memory):
         memory.capture(None, pose=(20+i/10, 0., 1.2))
     assert [f.frame_id for f in memory.select(frame, 5)] == expected
     assert memory._reservation is None
+
+
+def test_start_is_available_without_overriding_the_current_waypoint(monkeypatch):
+    monkeypatch.setenv('INTERNVL_VISUAL_HISTORY_MODE', 'coverage_start')
+    h = VisualHistory()
+    for i in range(500):
+        current = h.capture(None, pose=(i/20, 0., 0.))
+    assert h.select(current, 5)[0].frame_id == 0
+    anchor = h.capture(None, look_down=True)
+    h.set_anchor(anchor)
+    for i in range(100):
+        current = h.capture(None, pose=(i/20, 0., 0.))
+    assert anchor in h.select(current, 5)
+    h.subtask_boundary()
+    current = h.capture(None)
+    assert h.select(current, 5)[0].frame_id == 0
 
 
 def test_anchor_release_empty_history_bad_pose_and_wrap(memory):

@@ -85,7 +85,7 @@ def main():
     parser.add_argument('--episodes', type=Path, required=True)
     parser.add_argument('--routes', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
-    parser.add_argument('--mode', choices=['landmark', 'coverage'], default='landmark')
+    parser.add_argument('--mode', choices=['landmark', 'coverage', 'coverage_start'], default='landmark')
     args = parser.parse_args()
     selected = {}
     for line in args.episodes.read_text(encoding='utf8').splitlines():
