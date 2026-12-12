@@ -9,6 +9,9 @@ from safetensors.torch import load_file
 from torch import nn
 
 
+_DEFAULT_MEMORY_GAIN = 0.25
+
+
 def isaac_planar_pose(position, rotation):
     if position is None or rotation is None:
         return None
@@ -52,8 +55,17 @@ class PlanningMemoryAdapter(nn.Module):
 
 class PlanningMemory:
     """One planning worker per session. Observation capture may overlap its inference."""
-    def __init__(self, adapter):
+    def __init__(self, adapter, *, isolated=False, gain=_DEFAULT_MEMORY_GAIN):
+        if isolated:
+            import transformers
+
+            if transformers.__version__ != '4.51.0':
+                raise ValueError('Isolated planning memory requires transformers==4.51.0')
+            if not 0.0 <= gain <= 1.0:
+                raise ValueError('INTERNVL_MEMORY_GAIN must be between 0 and 1')
         self.adapter = adapter
+        self.isolated = isolated
+        self.gain = gain
         self._lock = threading.Lock()
         self.reset()
 
@@ -68,7 +80,14 @@ class PlanningMemory:
         queries = model.get_model().latent_queries
         adapter = PlanningMemoryAdapter(queries.shape[-1], weights['latent_projection.weight'].shape[0])
         adapter.load_state_dict(weights)
-        return cls(adapter.to(device=queries.device, dtype=queries.dtype).eval())
+        isolated = os.getenv('INTERNVL_MEMORY_ISOLATE') == '1'
+        gain = _DEFAULT_MEMORY_GAIN
+        if isolated:
+            try:
+                gain = float(os.getenv('INTERNVL_MEMORY_GAIN', str(gain)))
+            except ValueError as error:
+                raise ValueError('INTERNVL_MEMORY_GAIN must be between 0 and 1') from error
+        return cls(adapter.to(device=queries.device, dtype=queries.dtype).eval(), isolated=isolated, gain=gain)
 
     def reset(self):
         self.paths = deque(maxlen=4)
@@ -123,6 +142,79 @@ class PlanningMemory:
     @torch.no_grad()
     def generate(self, model, index, **kwargs):
         prefix, path = self.prepare(index)
-        result, states = model.generate_with_latents(plan_prefix=prefix, **kwargs)
-        self.commit(index, path, states)
+        if self.isolated:
+            self._validate_isolated_generation(model, kwargs)
+            kwargs['return_legacy_cache'] = False
+            result, states = model.generate_with_latents(plan_prefix=None, **kwargs)
+            memory_states = states
+            if prefix is not None:
+                memory_states = self._isolated_query_states(model, result, prefix, kwargs)
+                if self.gain:
+                    states = torch.lerp(states, memory_states, self.gain)
+        else:
+            result, states = model.generate_with_latents(plan_prefix=prefix, **kwargs)
+            memory_states = states
+        self.commit(index, path, memory_states)
         return result, states
+
+    @staticmethod
+    def _validate_isolated_generation(model, kwargs):
+        input_ids = kwargs.get('input_ids')
+        if (input_ids is None or input_ids.ndim != 2 or input_ids.shape[0] != 1 or not input_ids.shape[1]
+                or model.get_n_query() != 4 or model.training or kwargs.get('answer_first')):
+            raise ValueError('Isolated planning memory requires batch-one, four-query, prefill inference')
+        config = kwargs.get('generation_config') or model.generation_config
+        if (
+            not kwargs.get('use_cache', True)
+            or kwargs.get('num_beams', config.num_beams) != 1
+            or kwargs.get('num_return_sequences', config.num_return_sequences) != 1
+            or kwargs.get('cache_implementation', config.cache_implementation) is not None
+            or kwargs.get('return_legacy_cache', config.return_legacy_cache)
+            or any(kwargs.get(name) is not None for name in (
+                'assistant_model', 'past_key_values', 'inputs_embeds', 'position_ids', 'cache_position', 'rope_deltas',
+            ))
+        ):
+            raise ValueError('Isolated planning memory requires single-sequence generation with a fresh DynamicCache')
+
+    @staticmethod
+    def _isolated_query_states(model, result, prefix, kwargs):
+        from transformers.cache_utils import DynamicCache
+        from transformers.generation import GenerateDecoderOnlyOutput
+
+        input_ids = kwargs['input_ids']
+        prompt_length = input_ids.shape[1]
+        num_queries = model.get_n_query()
+        text_cache = getattr(result, 'past_key_values', None)
+        # Clean prefill caches the prompt and queries. Decoding caches every answer token except the last one.
+        if (type(result) is not GenerateDecoderOnlyOutput or type(text_cache) is not DynamicCache
+                or text_cache.get_seq_length() != result.sequences.shape[1] + num_queries - 1
+                or result.sequences.shape[1] <= prompt_length):
+            raise ValueError('Isolated planning memory received an unsupported text cache')
+        prompt_cache = DynamicCache.from_legacy_cache(tuple(
+            (key[..., :prompt_length, :].clone(), value[..., :prompt_length, :].clone())
+            for key, value in text_cache.to_legacy_cache()
+        ))
+
+        ids = model.planning_input_ids(input_ids, prefix)
+        suffix = ids[:, prompt_length:]
+        attention_mask = kwargs.get('attention_mask')
+        if attention_mask is None:
+            attention_mask = torch.ones_like(input_ids)
+        attention_mask = torch.cat([attention_mask, attention_mask.new_ones(suffix.shape)], dim=1)
+        positions, _ = model.get_rope_index(
+            ids, kwargs.get('image_grid_thw'), kwargs.get('video_grid_thw'),
+            kwargs.get('second_per_grid_ts'), attention_mask,
+        )
+        embeds = model._embed_decoder_inputs(suffix, plan_prefix=prefix)
+        hidden = model.get_model()(
+            inputs_embeds=embeds,
+            position_ids=positions[..., prompt_length:].to(embeds.device),
+            attention_mask=attention_mask.to(embeds.device),
+            past_key_values=prompt_cache,
+            cache_position=torch.arange(prompt_length, ids.shape[1], device=embeds.device),
+            use_cache=True,
+            output_attentions=False,
+            output_hidden_states=False,
+            return_dict=True,
+        )[0]
+        return hidden[:, -num_queries:].clone()

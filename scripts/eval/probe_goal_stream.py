@@ -335,7 +335,8 @@ def main():
             row['runtime'] = {key: os.getenv('INTERNVL_' + key) for key in (
                 'S1_CUDA_GRAPH', 'S1_RGB_GRAPH', 'S1_FAST_PATH', 'S2_MAX_AGE_MS', 'S2_MAX_AGE_TICKS',
                 'TRAJECTORY_CONFIG', 'GOAL_MODE', 'VISUAL_HISTORY_MODE', 'VECTORIZED_VISION',
-                'S1_EULER_STEPS', 'QUERY_ORDER', 'ANSWER_CACHE', 'ENABLE_ANCHOR_PREFIX_CACHE',
+                'S1_EULER_STEPS', 'S1_NOISE', 'QUERY_ORDER', 'ANSWER_CACHE', 'ENABLE_ANCHOR_PREFIX_CACHE',
+                'MEMORY_ISOLATE', 'MEMORY_GAIN', 'PLANNING_MEMORY_ADAPTER', 'SNAPSHOT_HISTORY',
             )}
             out.write(json.dumps(row, ensure_ascii=False, allow_nan=False) + '\n')
             out.flush()

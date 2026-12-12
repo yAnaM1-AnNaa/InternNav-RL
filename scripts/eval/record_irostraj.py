@@ -72,6 +72,21 @@ def make_timing_list(records, target):
             out.write(json.dumps(item, allow_nan=False) + '\n')
 
 
+def recording_runtime(model):
+    # Whitelist experiment switches; never dump the process environment.
+    runtime = {'model': str(model)}
+    for key in ('ATTN_IMPLEMENTATION', 'S1_CUDA_GRAPH', 'S1_RGB_GRAPH', 'S1_FAST_PATH',
+                'VECTORIZED_VISION', 'VISUAL_HISTORY_MODE', 'ENABLE_ANCHOR_PREFIX_CACHE',
+                'MEMORY_ISOLATE', 'MEMORY_GAIN'):
+        name = 'INTERNVL_' + key
+        if name in os.environ:
+            runtime[name] = os.environ[name]
+    adapter = os.getenv('INTERNVL_PLANNING_MEMORY_ADAPTER')
+    if adapter:
+        runtime['memory_sha256'] = hashlib.sha256(Path(adapter).read_bytes()).hexdigest()
+    return runtime
+
+
 def run_route(agent, row, folder, instruction, args, order, out):
     import torch
     scene, route = row['scene_id'], row['route_id']
@@ -120,10 +135,7 @@ def run_route(agent, row, folder, instruction, args, order, out):
                   repeat_down=args.repeat_down, pixels_only=args.pixels_only, elapsed_s=elapsed,
                   frames=len(rgb), recorded=len(frames), events=events, archive_sha256=row['archive_sha256'],
                   euler_steps=agent.s1_steps, noise=agent.s1_noise.mode,
-                  runtime={k: v for k, v in os.environ.items() if k.startswith('INTERNVL_') and k in {
-                      'INTERNVL_ATTN_IMPLEMENTATION', 'INTERNVL_S1_CUDA_GRAPH', 'INTERNVL_S1_RGB_GRAPH',
-                      'INTERNVL_S1_FAST_PATH', 'INTERNVL_VECTORIZED_VISION', 'INTERNVL_VISUAL_HISTORY_MODE',
-                      'INTERNVL_ENABLE_ANCHOR_PREFIX_CACHE'}})
+                  runtime=args.runtime)
     out.parent.mkdir(exist_ok=True, parents=True)
     if frames:
         idx = np.array(frames)
@@ -170,6 +182,7 @@ def main():
         parser.error('Provide a checkpoint')
     import torch
     from internnav.agent.internvla_n1_agent_realworld import InternVLAN1AsyncAgent
+    args.runtime = recording_runtime(args.model)
     torch.manual_seed(args.seed)
     agent = InternVLAN1AsyncAgent(SimpleNamespace(model_path=args.model, device=args.device,
                                  resize_w=384, resize_h=384, num_history=5, plan_step_gap=4))
@@ -184,6 +197,8 @@ def main():
                 old = json.loads(out.with_suffix('.json').read_text(encoding='utf8'))
                 if (not args.resume or old.get('euler_steps', 10) != agent.s1_steps
                         or old.get('noise', 'independent') != agent.s1_noise.mode
+                        or old['archive_sha256'] != row['archive_sha256'] or old['runtime'] != args.runtime
+                        or old['order'] != order or old['episode_id'] != str(row['capture_episode_id'])
                         or any(old[k] != getattr(args, k) for k in (
                             'plan_stride', 'sensor_stride', 'seed', 'pixels_only', 'repeat_down'))
                         or (old['recorded'] and not out.with_suffix('.npz').exists())):

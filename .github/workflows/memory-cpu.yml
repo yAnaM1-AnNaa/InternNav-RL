@@ -26,6 +26,6 @@ jobs:
       - name: Install CPU test dependencies
         run: |
           python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.5.1 torchvision==0.20.1
-          python -m pip install transformers==4.51.0 diffusers==0.33.1 'numpy<2' pillow flask pytest pyyaml accelerate 'pydantic>=2'
+          python -m pip install transformers==4.51.0 diffusers==0.33.1 'numpy<2' scipy 'opencv-python-headless<4.12' pillow flask pytest pyyaml accelerate 'pydantic>=2'
       - name: Check planning, memory, risk, scheduling and evaluation
         run: python -m pytest -q tests/unit_test

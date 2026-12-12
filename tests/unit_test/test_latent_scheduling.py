@@ -365,6 +365,31 @@ class AgentTests(unittest.TestCase):
                 if text == '12 34':
                     self.assertEqual(pixel, [34, 12])
 
+    def test_snapshot_preprocessing_does_not_block_camera_ingest(self):
+        agent = make_agent()
+        agent.snapshot_history = True
+        started, release = threading.Event(), threading.Event()
+
+        def prepare(*args, **kwargs):
+            started.set()
+            if not release.wait(5):
+                raise AssertionError('Preprocessing never released')
+            raise RuntimeError('End of mock preprocessing')
+
+        agent._prepare_s2_inputs = prepare
+        with ThreadPoolExecutor(1) as pool:
+            pending = pool.submit(agent.step_s2, *inputs())
+            try:
+                self.assertTrue(started.wait(2))
+                acquired = agent._history_lock.acquire(timeout=0.5)
+                if acquired:
+                    agent._history_lock.release()
+                self.assertTrue(acquired)
+            finally:
+                release.set()
+            with self.assertRaisesRegex(RuntimeError, 'End of mock'):
+                pending.result(timeout=2)
+
     def test_simulation_uses_s1_on_every_step_and_stop_preempts(self):
         agent = SimAgent.__new__(SimAgent)
         agent._planner = LatestLatentPlanner()

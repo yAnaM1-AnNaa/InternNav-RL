@@ -56,6 +56,7 @@ class InternVLAN1AsyncAgent:
         )
         self.model.eval()
         self.model.to(self.device)
+        self.snapshot_history = os.getenv('INTERNVL_SNAPSHOT_HISTORY') == '1'
         self.query_order = os.getenv('INTERNVL_QUERY_ORDER', 'prefill')
         if self.query_order not in ('prefill', 'answer_first'):
             raise ValueError('INTERNVL_QUERY_ORDER must be prefill or answer_first')
@@ -324,7 +325,10 @@ class InternVLAN1AsyncAgent:
 
             sources = copy.deepcopy(self.conversation)
             sources[0]["value"] = sources[0]["value"].replace('<instruction>.', instruction)
-            history = self._visual_history.select(frame, self.num_history)
+            # Pin the immutable images, then allow S1 to append observations
+            # while Qwen prepares its tensors and copies them to the device.
+            with self._history_lock:
+                history = self._visual_history.select(frame, self.num_history)
             if history:
                 placeholder = (DEFAULT_IMAGE_TOKEN + '\n') * len(history)
                 sources[0]["value"] += f' These are your historical observations: {placeholder}.'
@@ -363,11 +367,13 @@ class InternVLAN1AsyncAgent:
         return inputs, frame.history_index + (not frame.look_down)
 
     def step_s2(self, rgb, depth, pose, instruction, intrinsic, look_down=False, *, frame=None):
-        with self._history_lock:
+        # A single S2 worker owns the conversation. Reset waits for this worker.
+        with nullcontext() if getattr(self, 'snapshot_history', False) else self._history_lock:
             frame_kwargs = {'frame': frame} if frame is not None else {}
             inputs, inference_idx = self._prepare_s2_inputs(
                 rgb, depth, pose, instruction, intrinsic, look_down, **frame_kwargs
             )
+        with self._history_lock:
             frames = getattr(self, '_s2_input_frames', ())
             frame = frames[-1] if frames else None
             cache_kwargs = (
