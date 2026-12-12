@@ -47,7 +47,7 @@ footer{font-size:13px;color:var(--muted);margin:12px}
 <section id="summary" aria-label="选择策略"></section>
 <section class="box">
 <nav><button id="prev">上一条</button><select id="route" aria-label="选择路线"></select><button id="next">下一条</button>
-<select id="filter" aria-label="过滤路线"><option value="all">全部路线</option><option value="won">至少一个策略成功</option><option value="different">成败不同</option><option value="miss">到过却没停</option><option value="blocked">出现受阻</option></select></nav>
+<select id="filter" aria-label="过滤路线"><option value="all">全部路线</option><option value="won">至少一个策略成功</option><option value="different">成败不同</option><option value="miss">到过但失败</option><option value="blocked">受阻或拒绝</option><option value="late">分段超时后宣布完成</option></select></nav>
 <p id="instruction"></p>
 <div class="control"><button id="back" aria-label="上一步">−</button><input id="frame" type="range" min="0" value="0" aria-label="命令序号"><button id="step" aria-label="下一步">＋</button><output id="counter"></output></div>
 <p class="sub">时间轴按原子动作对齐。选择上方策略切换照片和决策。可用左右键逐步查看。</p></section>
@@ -73,12 +73,12 @@ footer{font-size:13px;color:var(--muted);margin:12px}
 const el=id=>document.getElementById(id)
 const data=JSON.parse(el('dataset').textContent)
 const colors=['#086c71','#c45b22','#5651a6','#397433','#995179','#3661a0','#80590e']
-const labels={direct:'原指令直达',lora:'LoRA 拆分',history_free:'无高层历史',guide:'人工分段',sentence:'按句拆分',coverage:'覆盖记忆',limited:'方向约束',memory:'覆盖记忆'}
+const labels={direct:'原指令直达',lora:'LoRA 拆分',history_free:'无高层历史',guide:'人工分段',sentence:'按句拆分',coverage:'覆盖记忆',limited:'方向约束',memory:'覆盖记忆',answer:'回答后查询',track:'双块跟踪',outline:'起点拆分',rewrite:'按清单直达',context:'保留语境'}
 const actions={move_forward:'前进',turn_left:'左转',turn_right:'右转',done:'声明完成',blocked:'受阻或分段拒绝',invalid_plan:'无效指令',repeated_plan:'重复指令',step_limit:'子任务上限',timeout:'动作超时',declared_done:'声明完成',step_timeout:'分段超时'}
 const label=i=>labels[data.arms[i].name]||data.arms[i].name
 const pct=x=>(100*x).toFixed(1)+'%'
 const m=x=>x.toFixed(2)+' m'
-const status=s=>s.success?'成功':s.false_stop?'误停':actions[s.status]||s.status
+const status=s=>(s.success?'成功':s.false_stop?'误停':actions[s.status]||s.status)+(s.timeout_done?' · 分段超时后':'')
 const tr=(tag,parent,txt,cls='')=>{const o=document.createElement(tag);o.className=cls;o.textContent=txt;parent.append(o);return o}
 let active=0,index=0,step=0,shown=[]
 el('meta').textContent=data.scenes+' 个场景  /  '+data.routes.length+' 条指令  /  '+data.arms.length+' 种策略'
@@ -102,6 +102,7 @@ function filter(){
     if(mode==='won')return a.some(s=>s.success)
     if(mode==='different')return a.some(s=>s.success)&&a.some(s=>!s.success)
     if(mode==='miss')return a.some(s=>s.missed_stop)
+    if(mode==='late')return a.some(s=>s.timeout_done)
     if(mode==='blocked')return a.some(s=>s.blocked_moves>0||s.status==='blocked')
     return true
   })
@@ -200,7 +201,9 @@ function display(){
   if(e){
     tr('div',now,'相对朝向 '+(e.pose[2]*180/Math.PI).toFixed(0)+'°')
     if(e.blocked)tr('div',now,'本次前进受阻','no')
-    if(e.feedback)tr('div',now,'上步反馈 '+e.feedback,'sub')
+    if(e.feedback)tr('div',now,'上步反馈 '+(actions[e.feedback]||e.feedback),'sub')
+    if(e.local_stop&&e.plans.length)tr('div',now,'底层明确停车','yes')
+    if(e.tracking.length)tr('div',now,'继续跟踪第 '+e.tracking[0]+' 步的路点','sub')
   }
   if(n===rec.status.moves)tr('div',now,'回合结束','sub')
   const shot=el('shot')
@@ -237,7 +240,7 @@ function display(){
     const row=tr('li',plans,'',i>n?'sub':'')
     const link=tr('button',row,'#'+i)
     link.onclick=()=>setStep(i)
-    tr('span',row,answer)
+    tr('span',row,actions[answer]||answer)
   }))
   if(!plans.children.length)tr('li',plans,'本回合没有高层拆分记录。','sub')
 }

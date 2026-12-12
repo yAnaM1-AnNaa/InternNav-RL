@@ -18,7 +18,9 @@ def serialize(record, directory, *, images):
                                 frames=q.get('frames', []), ms=round(q['ms']), dit='dit_ms' in q))
         step = dict(action=e['action'], blocked=e.get('collided', False), pose=e['pose'],
                     plans=[p['answer'] for p in info.get('plans', [])], queries=queries,
-                    feedback=info.get('feedback', ''))
+                    feedback=info.get('feedback', ''), local_stop=any(
+                        a['outcome'] == 'stop' for a in info.get('ends', [])),
+                    tracking=[c['source'] for c in info.get('continuations', [])])
         if images and 'rgb' in e:
             name = e['rgb']
             if name != f"{e['index']:04d}.jpg":
@@ -30,7 +32,9 @@ def serialize(record, directory, *, images):
                     raise ValueError('Expected small JPEG images')
                 step['jpeg'] = base64.b64encode(body).decode('ascii')
         events.append(step)
-    return dict(status=record['stats'], points=[[x, z] for x, _, z in record['positions']],
+    status = dict(record['stats'], timeout_done=events[-1]['action'] == 'done' and
+                  events[-1]['feedback'] == 'step_timeout' and not events[-1]['local_stop'])
+    return dict(status=status, points=[[x, z] for x, _, z in record['positions']],
                 distances=record['distances'], events=events, yaw=record['task']['yaw'])
 
 
