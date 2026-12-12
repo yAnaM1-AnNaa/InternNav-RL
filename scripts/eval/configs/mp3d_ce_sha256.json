@@ -1,0 +1,34 @@
+{
+  "archive_sha256": "9f437d968bda78a61eb830d4569661c5746f9a3ad443804b67968fc2af50fdd9",
+  "episodes": {
+    "train.json.gz": "108d6ae183dcb5233d6d5337a599c78a4cb062523f27bd7b18e8b9e3e6cb7895",
+    "val_seen.json.gz": "180f4f2280c13e8598983ec5fa8209941dca70ac0c3b6ec6d8be39838ac2e330",
+    "val_unseen.json.gz": "d173d8028537f30ab652dc5d24ead737e2b6010b6a4599f974351685710d18e8"
+  },
+  "members": {
+    "mp3d/17DRP5sb8fy/17DRP5sb8fy.glb": "ab0f715afe9f1a0d77ca6c91e6ff41f589b7d649618c5c1cd3776e13ccd075b1",
+    "mp3d/17DRP5sb8fy/17DRP5sb8fy.navmesh": "0f36abb98ee3545d7e1f5103882269206feaaea05dcb54014333290b1d2b00c8",
+    "mp3d/2azQ1b91cZZ/2azQ1b91cZZ.glb": "982d3028b6fa82ca63930122065597171c8a8e84b17fe4926f67d9489a321444",
+    "mp3d/2azQ1b91cZZ/2azQ1b91cZZ.navmesh": "7f64fd59beee93adb11772256ebc0894ebb91024cd8504559f7ee904b80b4f49",
+    "mp3d/8194nk5LbLH/8194nk5LbLH.glb": "40a745d677562da1697de9a5faaeaa51f39e066ffec0fd2b0772f1a3738d7229",
+    "mp3d/8194nk5LbLH/8194nk5LbLH.navmesh": "888bbdf1f17cab353c06a143f753fec7ce1ce3dfae5919c0fafb4cbbfd5b0f06",
+    "mp3d/EU6Fwq7SyZv/EU6Fwq7SyZv.glb": "57aef31e1667b6c078b0c722dee83a7e3b616e4f69d0006de5c47cba78507c38",
+    "mp3d/EU6Fwq7SyZv/EU6Fwq7SyZv.navmesh": "1be0a640e0cfa0af6c01f633191b33a7e1fc58616d33c80b24830a7f0a054a6f",
+    "mp3d/QUCTc6BB5sX/QUCTc6BB5sX.glb": "8c7b2e79be1632775498206640023831e918d88af80023a00c278694d04ec58f",
+    "mp3d/QUCTc6BB5sX/QUCTc6BB5sX.navmesh": "5550366a4b7ce8817c3ce4aa69ba21b2e0b30dce7e4075911f57f0528a2395cc",
+    "mp3d/TbHJrupSAjP/TbHJrupSAjP.glb": "79de4fd9e64ac82a3183e6ecfd007cb3df28d93f8345fa4d5b3c822981418a38",
+    "mp3d/TbHJrupSAjP/TbHJrupSAjP.navmesh": "e02496af9408e4f04c88ac4bcb6f4cedf40651d14002b10fb34447b1d14332f0",
+    "mp3d/X7HyMhZNoso/X7HyMhZNoso.glb": "37323649877c8dbee948cf055739251953b74b996ca6f5eb83c742afd8c3f2f7",
+    "mp3d/X7HyMhZNoso/X7HyMhZNoso.navmesh": "3c41054a76a7a2de05ebf95fe73beb3b47b1e46ac0dfa84014d599aba67c5d40",
+    "mp3d/Z6MFQCViBuw/Z6MFQCViBuw.glb": "b27e60411c72bff7060f88f6fa1ae15ff8aa871dd4cc0ece675835e123538768",
+    "mp3d/Z6MFQCViBuw/Z6MFQCViBuw.navmesh": "aef479b2a94c230108e247d3b74e471df9cb7740da108bc7433c2feec0c5abaf",
+    "mp3d/oLBMNvg9in8/oLBMNvg9in8.glb": "aa1ff80501ad47ca9505616de05f7d383956154fe2b0b523bae1260cdfca2f23",
+    "mp3d/oLBMNvg9in8/oLBMNvg9in8.navmesh": "686e5c40f85d18d1035d130b401816913a4be251e719d8affded82b39a0ce7d5",
+    "mp3d/pLe4wQe7qrG/pLe4wQe7qrG.glb": "7faa385a31779ad1c0ef4594507f739840371de75a38b599945521dd26eea3f8",
+    "mp3d/pLe4wQe7qrG/pLe4wQe7qrG.navmesh": "f1965baab7a21fcf01d48e20279c04449503526419015750edf501678361d1e3",
+    "mp3d/x8F5xyUWy9e/x8F5xyUWy9e.glb": "9c30281ef4f394a0793ea0612bc24c6631e7de14147181f269c33b18eac8837c",
+    "mp3d/x8F5xyUWy9e/x8F5xyUWy9e.navmesh": "e1e8e8d367b2e722479189f49134b25d92a5b9352afc49b08f9d74f212dea75b",
+    "mp3d/zsNo4HB9uLZ/zsNo4HB9uLZ.glb": "3611ac3b2a2b76bb15ab2623054929a932aa40c03786b3890cb17a73eccc5689",
+    "mp3d/zsNo4HB9uLZ/zsNo4HB9uLZ.navmesh": "495495066a57c1eb662d7a3daa3c73f3889460695db148bd991044eef9b06c42"
+  }
+}
