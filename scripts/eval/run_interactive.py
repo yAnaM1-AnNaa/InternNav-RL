@@ -43,6 +43,8 @@ def config(args, budget):
         record['adapter'] = fingerprint(args.adapter)
     if args.model:
         record['down_limit'] = args.down_limit
+        if args.waypoint_blocks != 1:
+            record['waypoint_blocks'] = args.waypoint_blocks
     for key in ('PLANNING_MEMORY_ADAPTER', 'TRAJECTORY_CONFIG'):
         path = os.getenv('INTERNVL_' + key)
         if path:
@@ -66,7 +68,7 @@ def bind_policies(args):
 
     torch.manual_seed(args.seed)
     agent = load_agent(args.model, args.device)
-    nav = Navigation(agent, down_limit=args.down_limit)
+    nav = Navigation(agent, down_limit=args.down_limit, waypoint_blocks=args.waypoint_blocks)
     planner = None
     if {'lora', 'history_free'} & set(args.arms):
         if not args.adapter or os.getenv('INTERNVL_GOAL_MODEL'):
@@ -110,6 +112,8 @@ def main():
     parser.add_argument('--keep-near', action='store_true')
     parser.add_argument('--capture-stride', type=int, default=0)
     parser.add_argument('--down-limit', type=int, choices=(1, 2, 3), default=3)
+    parser.add_argument('--waypoint-blocks', type=int, choices=(1, 2), default=1,
+                        help='Maximum four-action blocks per pixel plan, with new DiT observations per block')
     parser.add_argument('--resume', action='store_true')
     args = parser.parse_args()
     if args.skip < 0 or args.capture_stride < 0 or (args.limit is not None and args.limit <= args.skip):

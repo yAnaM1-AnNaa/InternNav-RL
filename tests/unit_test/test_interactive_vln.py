@@ -220,6 +220,53 @@ def test_camera_pitch_restored_on_render_error_and_repeated_view_is_bounded():
         assert len(info['queries'][0]['down_replies']) == len(levels)
 
 
+def test_second_block_uses_current_observation_and_is_cancelled_by_contact_or_reset():
+    import torch
+    from scripts.eval.summarize_interactive import metrics
+    observations = []
+    prompts = []
+
+    def prepare(plan, rgb, depth, **kwargs):
+        observations.append((plan.rgb_memory, rgb, plan.source))
+        return rgb, None
+
+    def predict(latent, inputs, **kwargs):
+        delta = torch.zeros(2, 32, 3)
+        delta[:, :, 0] = .25
+        return delta
+
+    def step(rgb, depth, pose, instruction, *args, **kwargs):
+        prompts.append((rgb, instruction))
+        agent.llm_output = '42 65'
+        return None, 'latent', [65, 42]
+
+    agent = SimpleNamespace(_capture_s2_frame=lambda *a, **kw: None, _s2_input_frames=[], device='cpu',
+                            _s1_inputs=SimpleNamespace(prepare=prepare), model=SimpleNamespace(generate_traj=predict),
+                            step_s2=step, reset=lambda **kw: None, s1_noise='shared', s1_steps=4,
+                            _visual_history=SimpleNamespace(anchor=None), _trajectory_selector=None)
+    nav = Navigation(agent, waypoint_blocks=2)
+    nav.reset(42)
+
+    def move(i, *, contact=False):
+        info = {}
+        obs = Observation(i, (i/4, 0., 0.), i, contact, .25)
+        assert nav.move(obs, 'Go.', lambda level=1: (i, level), info) == 'move_forward'
+        return info
+
+    events = [dict(info=move(i)) for i in range(9)]
+    assert prompts == [(0, 'Go.'), (8, 'Go.')]
+    assert observations == [((0, 1), (0, 1), 0), ((0, 1), (4, 1), 0), ((8, 1), (8, 1), 8)]
+    met = metrics(dict(stats={'status': 'timeout'}, elapsed_s=0., events=events))
+    assert met['s2'] == 2 and met['dit'] == 3
+    assert 'queries' in move(9, contact=True)
+    nav.new_step()
+    assert 'queries' in move(10)
+    nav.reset(43)
+    assert 'queries' in move(0)
+    with pytest.raises(ValueError):
+        Navigation(agent, waypoint_blocks=3)
+
+
 def test_metric_language_is_blind_and_bounded():
     from scripts.eval.metric_language import MetricLanguage, fit, read_commands
     text = 'Pass the doors on your right for 2.5 meters. Then turn slightly left and go 1 m.'

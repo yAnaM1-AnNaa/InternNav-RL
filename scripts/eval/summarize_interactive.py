@@ -84,6 +84,7 @@ def read_arm(folder, *, skip=0, limit=None):
 def metrics(r):
     info = [e['info'] for e in r['events']]
     queries = [q for event in info for q in event.get('queries', ())]
+    blocks = queries + [q for event in info for q in event.get('continuations', ())]
     plans = [p for event in info for p in event.get('plans', ())]
     stats = r['stats']
     values = {k: float(v) for k, v in stats.items() if k != 'status'}
@@ -92,8 +93,8 @@ def metrics(r):
     values.update(s2=len(queries)+look_down, look_down=look_down,
                   off_mesh=sum(e.get('off_mesh', False) for e in r['events']),
                   look_limit=sum(q.get('look_limit', False) for q in queries),
-                  dit=sum('dit_ms' in q or q.get('dit_rejection', False) for q in queries),
-                  empty_path=sum(q.get('empty_path', False) for q in queries),
+                  dit=sum('dit_ms' in q or q.get('dit_rejection', False) for q in blocks),
+                  empty_path=sum(q.get('empty_path', False) for q in blocks),
                   plans=len(plans), replans=max(0, len(plans)-1),
                   subtask_timeout=sum(e.get('feedback') == 'step_timeout' for e in info),
                   elapsed_s=r['elapsed_s'])

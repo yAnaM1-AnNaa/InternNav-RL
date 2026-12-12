@@ -27,11 +27,14 @@ def split_sentences(text):
 
 
 class Navigation:
-    """A fresh waypoint query after at most four primitive actions."""
-    def __init__(self, agent, *, down_limit=3):
+    """Issue up to four actions per block. A pixel plan may optionally be tracked once."""
+    def __init__(self, agent, *, down_limit=3, waypoint_blocks=1):
         if type(down_limit) is not int or not 1 <= down_limit <= 3:
             raise ValueError('down_limit must be in [1, 3]')
+        if type(waypoint_blocks) is not int or waypoint_blocks not in (1, 2):
+            raise ValueError('waypoint_blocks must be 1 or 2')
         self.down_limit = down_limit
+        self.waypoint_blocks = waypoint_blocks
         self.agent = agent
 
     def reset(self, seed):
@@ -40,22 +43,55 @@ class Navigation:
         self.frame = None
         self.index = None
         self.pending = []
+        self.continuation = None
 
     def new_step(self):
         self.agent.reset(preserve_memory=True)
         self.agent._visual_history.anchor = None
         self.pending.clear()
+        self.continuation = None
+
+    def _pixel_block(self, plan, rgb, pose, log):
+        start = time.monotonic()
+        agent = self.agent
+        inputs, _ = agent._s1_inputs.prepare(plan, rgb, None, nextdit=True)
+        deltas = agent.model.generate_traj(
+            plan.latent, inputs, generator=self.generator, trajectory_noise=agent.s1_noise,
+            trajectory_selector=agent._trajectory_selector, trajectory_pose=pose,
+            num_inference_steps=agent.s1_steps, num_sample_trajs=32,
+        )
+        if deltas is None or not torch.isfinite(deltas).all().item():
+            log['dit_rejection'] = True
+            return None
+        codes, path = traj_to_actions(deltas.clone(), return_trajectory=True)
+        log.update(dit_ms=(time.monotonic()-start)*1000, prefix=path[:9].tolist(), trajectory=path.tolist())
+        if not codes:
+            log['empty_path'] = True
+        return codes
 
     @torch.no_grad()
     def move(self, obs, instruction, down_view, info):
         agent = self.agent
         if obs.collided:
             self.pending.clear()
+            self.continuation = None
         if obs.index != self.index:
             self.frame = agent._capture_s2_frame(obs.rgb, pose=obs.pose)
             self.index = obs.index
         if self.pending:
             return self.pending.pop(0)
+        if self.continuation is not None:
+            plan, self.continuation = self.continuation, None
+            if plan.instruction == instruction and obs.index == plan.source + 4:
+                follow = dict(source=plan.source, pitch_level=plan.pitch_level)
+                info.setdefault('continuations', []).append(follow)
+                codes = self._pixel_block(plan, down_view(plan.pitch_level), obs.pose, follow)
+                if codes is None:
+                    return 'blocked'
+                if codes:
+                    self.pending = [MOVES[c-1] for c in codes[:4]]
+                    return self.pending.pop(0)
+                # Reobserve immediately if the tracked goal no longer suggests any motion.
         query = dict(instruction=instruction)
         info.setdefault('queries', []).append(query)
         start = time.monotonic()
@@ -82,23 +118,17 @@ class Navigation:
         if kind == 'arrow':
             codes = [code for code in agent.parse_actions(text) if code in (1, 2, 3)]
         elif kind == 'pixel' and latent is not None:
-            start = time.monotonic()
             rgb = down if down is not None else down_view()
-            inputs, _ = agent._s1_inputs.prepare(SimpleNamespace(rgb_memory=rgb), rgb, None, nextdit=True)
-            deltas = agent.model.generate_traj(
-                latent, inputs, generator=self.generator, trajectory_noise=agent.s1_noise,
-                trajectory_selector=agent._trajectory_selector, trajectory_pose=obs.pose,
-                num_inference_steps=agent.s1_steps, num_sample_trajs=32,
-            )
-            if deltas is None or not torch.isfinite(deltas).all().item():
-                query['dit_rejection'] = True
+            plan = SimpleNamespace(rgb_memory=rgb, latent=latent, instruction=instruction, source=obs.index,
+                                   pitch_level=max(1, len(query.get('down_replies', ()))))
+            codes = self._pixel_block(plan, rgb, obs.pose, query)
+            if codes is None:
                 return 'blocked'
-            codes, path = traj_to_actions(deltas.clone(), return_trajectory=True)
-            query.update(dit_ms=(time.monotonic()-start)*1000, prefix=path[:9].tolist())
             if not codes:
                 # Same fallback as the first pixel prediction in HabitatVlnEvaluator.
-                query['empty_path'] = True
                 codes = [2]
+            elif self.waypoint_blocks == 2 and len(codes) >= 4:
+                self.continuation = plan
         else:
             return 'invalid_plan'
         if not codes:
