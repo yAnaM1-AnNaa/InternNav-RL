@@ -5,11 +5,14 @@
     "outline_g2": "outline_eval/0/summary",
     "outline_g3": "outline_eval/1/summary",
     "progress": "progress",
-    "source_retention": "retention"
+    "source_retention": "retention",
+    "source_outline_g2": "source_outline_eval/0/summary",
+    "source_outline_g3": "source_outline_eval/1/summary"
   },
   "weights": [
     "round3/outline.pt",
-    "round3/boundary.json"
+    "round3/boundary.json",
+    "round3/source_outline.pt"
   ],
   "rollouts": {
     "landmarks": {
