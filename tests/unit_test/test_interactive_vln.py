@@ -267,6 +267,51 @@ def test_second_block_uses_current_observation_and_is_cancelled_by_contact_or_re
         Navigation(agent, waypoint_blocks=3)
 
 
+def test_context_turn_obeys_measured_yaw_and_global_stop_requires_verification():
+    from scripts.eval.interactive_policy import relative_turn
+    for text in ('Turn right through the door.', 'Walk to the right.', 'Turn left if you see stairs.',
+                 'Take a slight right.', 'At the counter turn around.', 'Look to your left.'):
+        assert relative_turn(text) is None
+    assert relative_turn('Make a right turn.') == -math.pi / 2
+    assert relative_turn('Turn to your left.') == math.pi / 2
+    assert relative_turn('Turn around.') == math.pi
+    goal = 'Turn left then enter the kitchen.'
+    prompts, attempts = [], []
+    motion = iter(['move_forward', 'stop'])
+
+    def plan(instruction, history, image):
+        attempts.append(history.copy())
+        return 'DONE' if history else 'NEXT Turn left.'
+
+    def move(obs, instruction, view, info):
+        prompts.append(instruction)
+        return next(motion)
+
+    nav = SimpleNamespace(reset=lambda seed: None, observe=lambda obs: None, new_step=lambda: None, move=move)
+    policy = Hierarchy(nav, 'context', plan)
+    policy.reset(goal, 42)
+    for i, angle in enumerate((150, 165, -180, -165, -150, -135)):
+        obs = Observation(None, (0., 0., math.radians(angle)), i, False, 0.)
+        assert policy.act(obs, None)[0] == 'turn_left'
+    assert not prompts
+    action, info = policy.act(Observation(None, (0., 0., math.radians(-120)), 6, False, 0.), None)
+    assert action == 'move_forward' and info['verify_route'] and info['ends'][0]['source'] == 'odometry'
+    assert attempts == [[], [{'step': 'Turn left.', 'outcome': 'stop'}]]
+    assert policy.act(Observation(None, (0., .25, math.radians(-120)), 7, False, .25), None)[0] == 'done'
+    assert prompts == [goal, goal]
+
+
+def test_context_timeout_is_not_an_implicit_stop():
+    planner = lambda goal, history, rgb: 'DONE' if history else 'NEXT Go ahead.'
+    nav = SimpleNamespace(reset=lambda seed: None, new_step=lambda: None, move=lambda *a: 'move_forward')
+    task = Hierarchy(nav, 'context', planner)
+    task.reset('Go to the door.', 42)
+    for i in range(33):
+        action, info = task.act(Observation(None, (0., 0., 0.), i, False, 0.), None)
+        assert action == 'move_forward'
+    assert info['feedback'] == 'step_timeout' and info['verify_route']
+
+
 def test_metric_language_is_blind_and_bounded():
     from scripts.eval.metric_language import MetricLanguage, fit, read_commands
     text = 'Pass the doors on your right for 2.5 meters. Then turn slightly left and go 1 m.'

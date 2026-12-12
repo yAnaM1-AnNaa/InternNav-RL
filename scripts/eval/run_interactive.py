@@ -74,7 +74,7 @@ def bind_policies(args):
     nav = Navigation(agent, down_limit=args.down_limit, waypoint_blocks=args.waypoint_blocks)
     planner = None
     outline = None
-    if {'lora', 'history_free'} & set(args.arms):
+    if {'lora', 'history_free', 'context'} & set(args.arms):
         if not args.adapter or os.getenv('INTERNVL_GOAL_MODEL') or os.getenv('INTERNVL_GOAL_OUTLINE'):
             raise ValueError('Select the shared navigation model and supply --adapter')
         os.environ['INTERNVL_GOAL_LORA'] = str(args.adapter)

@@ -1,4 +1,5 @@
 """Synchronous DualVLN controls for measuring the effect of instruction decomposition."""
+import math
 import re
 import time
 from types import SimpleNamespace
@@ -24,6 +25,18 @@ def load_agent(model, device):
 
 def split_sentences(text):
     return [s.strip() for s in re.split(r'(?<=[.!?])\s+', text.strip()) if s.strip()]
+
+
+def relative_turn(text):
+    """Only accept isolated relative turns. Landmarks, conditions and translation require the VLM."""
+    words = ' '.join(text.casefold().split()).rstrip('.!')
+    if words in ('turn around', 'turn round', 'make a u-turn'):
+        return math.pi
+    match = re.fullmatch(
+        r'(?:turn (?:to (?:the |your )?)?|take (?:a )?|make a )(left|right)(?: turn)?', words)
+    if not match:
+        return None
+    return (1 if match.group(1) == 'left' else -1) * math.pi/2
 
 
 class Navigation:
@@ -69,15 +82,18 @@ class Navigation:
             log['empty_path'] = True
         return codes
 
-    @torch.no_grad()
-    def move(self, obs, instruction, down_view, info):
-        agent = self.agent
+    def observe(self, obs):
         if obs.collided:
             self.pending.clear()
             self.continuation = None
         if obs.index != self.index:
-            self.frame = agent._capture_s2_frame(obs.rgb, pose=obs.pose)
+            self.frame = self.agent._capture_s2_frame(obs.rgb, pose=obs.pose)
             self.index = obs.index
+
+    @torch.no_grad()
+    def move(self, obs, instruction, down_view, info):
+        agent = self.agent
+        self.observe(obs)
         if self.pending:
             return self.pending.pop(0)
         if self.continuation is not None:
@@ -145,9 +161,9 @@ class Hierarchy:
         self.nav = nav
         self.arm = arm
         self.planner = planner
-        if arm not in ('direct', 'guide', 'sentence', 'lora', 'history_free', 'outline', 'rewrite'):
+        if arm not in ('direct', 'guide', 'sentence', 'lora', 'history_free', 'outline', 'rewrite', 'context'):
             raise ValueError(f'Unknown arm {arm}')
-        if arm in ('lora', 'history_free') and planner is None:
+        if arm in ('lora', 'history_free', 'context') and planner is None:
             raise ValueError('LoRA arm requires a planner')
         if arm in ('outline', 'rewrite') and getattr(planner, 'uses_outline', False) is not True:
             raise ValueError('Select a route-outline planner for this arm')
@@ -155,6 +171,7 @@ class Hierarchy:
     def reset(self, instruction, seed, *, guide=''):
         self.nav.reset(seed)
         self.previous = None
+        self.turn_goal = None
         self.stalls = 0
         self.parts = []
         if self.arm == 'guide':
@@ -198,7 +215,7 @@ class Hierarchy:
         while not task.completed:
             if task.needs_plan:
                 start = time.monotonic()
-                planner = self.planner if self.arm in ('lora', 'outline') else self.propose
+                planner = self.planner if self.arm in ('lora', 'outline', 'context') else self.propose
                 task.plan(planner, obs.rgb, clock=lambda: obs.index)
                 info.setdefault('plans', []).append(dict(
                     answer=task.active or task.status, ms=(time.monotonic()-start)*1000,
@@ -211,11 +228,35 @@ class Hierarchy:
                     info['outline_ms'] = info['plans'][-1]['ms']
                 elif self.arm == 'outline' and task.status == 'invalid_plan' and not task.outline:
                     info['outline_error'] = True
+                if self.arm == 'context':
+                    self.turn_goal = None
+                    if task.status == 'declared_done':
+                        # Recheck the complete route and keep navigating if N1 disagrees.
+                        info['verify_route'] = True
+                        self.nav.new_step()
+                        self.task = task = GoalTask('simulation', dict(goal=task.goal, total_time=10_000),
+                                                    mode='direct')
+                        continue
+                    if task.active:
+                        angle = relative_turn(task.active)
+                        if angle is not None:
+                            self.turn_goal = obs.pose[2] + angle
                 if task.completed:
                     break
                 if task.history:
                     self.nav.new_step()
-            result = self.nav.move(obs, task.instruction(), down_view, info)
+            if self.turn_goal is not None:
+                self.nav.observe(obs)
+                delta = math.remainder(self.turn_goal - obs.pose[2], math.tau)
+                info['turn_remaining_deg'] = math.degrees(delta)
+                if abs(delta) <= math.radians(7.5):
+                    task.update(obs.index, stopped=True)
+                    info.setdefault('ends', []).append(dict(task.history[-1], source='odometry'))
+                    self.turn_goal = None
+                    continue
+                result = 'turn_left' if delta > 0 else 'turn_right'
+            else:
+                result = self.nav.move(obs, task.instruction(), down_view, info)
             if result == 'stop':
                 # A local STOP is never silently promoted to global success in the LoRA arm.
                 task.update(obs.index, stopped=True)
