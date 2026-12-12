@@ -67,7 +67,7 @@ def prepare_example(processor, example, device):
     return batch, torch.tensor([ids], device=device)
 
 
-def answer_loss(model, batch, ids):
+def answer_loss(model, batch, ids, *, with_start=False):
     import torch
     from torch.nn import functional as F
 
@@ -77,7 +77,8 @@ def answer_loss(model, batch, ids):
     mask = batch.get('attention_mask')
     mask = torch.ones_like(inputs) if mask is None else torch.cat((mask, mask.new_ones(ids.shape)), dim=1)
     output = model(**dict(batch, input_ids=inputs, attention_mask=mask), use_cache=False, return_dict=True)
-    return F.cross_entropy(output.logits[:, start - 1 : -1].float().flatten(0, 1), ids.flatten())
+    loss = F.cross_entropy(output.logits[:, start - 1 : -1].float().flatten(0, 1), ids.flatten())
+    return (loss, output.logits[:, start-1]) if with_start else loss
 
 
 def add_model_arguments(parser):
@@ -93,6 +94,10 @@ def main():
     parser.add_argument('--episodes', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--epochs', type=int, default=1)
+    parser.add_argument('--contrastive-routes', type=Path, help='IROS train poses for paired completion ranking')
+    parser.add_argument('--splits', type=Path, default=Path(__file__).parents[1] / 'eval/configs/iros_scene_split.json')
+    parser.add_argument('--min-displacement-m', type=float, default=2.)
+    parser.add_argument('--contrast-weight', type=float, default=0.25)
     parser.add_argument('--rank', type=int, default=8)
     parser.add_argument('--lr', type=float, default=1e-4)
     parser.add_argument('--seed', type=int, default=0)
@@ -113,23 +118,43 @@ def main():
     model, processor = load_goal_model(
         args.model, backend=args.backend, device=args.device, attn_implementation=args.attn_implementation
     )
+    pairs = {}
+    if args.contrastive_routes:
+        from scripts.train.goal_completion import action_tokens, completion_penalty, stalled_images
+        pairs = stalled_images(args.episodes, args.contrastive_routes, args.splits, args.min_displacement_m)
+        if not pairs or not 0 < args.contrast_weight < float('inf'):
+            parser.error('Paired training requires eligible terminal steps and a positive finite weight')
+        tokens = action_tokens(processor.tokenizer)
+        print(f'completion_pairs={len(pairs)} weight={args.contrast_weight} action_tokens={tokens}', flush=True)
     adapter = GoalLoRA(model, args.rank)
     optimizer = torch.optim.AdamW(adapter.parameters(), lr=args.lr)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     for epoch in range(1, args.epochs + 1):
         order.shuffle(data)
-        total = 0.0
+        total = ranking = 0.0
         for count, example in enumerate(data, start=1):
             batch, ids = prepare_example(processor, example, model.device)
             optimizer.zero_grad(set_to_none=True)
             with GoalLoRA.activate(adapter):
-                loss = answer_loss(model, batch, ids)
+                negative = pairs.get((example.episode_line, example.step_index))
+                if negative is None:
+                    loss = answer_loss(model, batch, ids)
+                    supervised = loss.detach()
+                else:
+                    loss, positive = answer_loss(model, batch, ids, with_start=True)
+                    supervised = loss.detach()
+                    penalty = completion_penalty(model, processor, example, negative, positive, tokens)
+                    ranking += penalty.detach().item()
+                    loss = loss + args.contrast_weight * penalty
+                    del positive, penalty
             loss.backward()
             torch.nn.utils.clip_grad_norm_(adapter.parameters(), 1.0, error_if_nonfinite=True)
             optimizer.step()
-            total += loss.item()
+            total += supervised.item()
             if args.log_every and count % args.log_every == 0 and count < len(data):
                 print(f'epoch={epoch} samples={count}/{len(data)} mean_answer_ce={total / count:.5f}', flush=True)
+        if pairs:
+            print(f'epoch={epoch} mean_completion_ranking_loss={ranking / len(pairs):.5f}', flush=True)
         adapter.save(args.output)
         print(f'epoch={epoch} samples={len(data)} mean_answer_ce={total / len(data):.5f}', flush=True)
 
