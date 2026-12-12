@@ -1,0 +1,30 @@
+{
+  "confirmation": true,
+  "interactive": {
+    "landmarks": "landmark_main/summary",
+    "ce_main": "ce_main/summary",
+    "ce_long": "ce_main/long",
+    "ce_stops": "ce_main/stops",
+    "ce_memory": "ce_memory/summary",
+    "ce_memory_long": "ce_memory/summary_long",
+    "ce_memory_lora": "ce_memory/summary_lora",
+    "ce_memory_lora_long": "ce_memory/summary_lora_long",
+    "ce_limited": "ce_limited/summary",
+    "ce_limited_long": "ce_limited/summary_long"
+  },
+  "diagnostics": [
+    "landmarks",
+    "ce_main",
+    "ce_memory",
+    "ce_memory_lora",
+    "ce_limited"
+  ],
+  "aggregates": {
+    "boundaries": "boundaries",
+    "outline_g2": "outline_eval/0/summary",
+    "outline_g3": "outline_eval/1/summary"
+  },
+  "weights": [
+    "round3/outline.pt"
+  ]
+}
