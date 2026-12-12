@@ -66,15 +66,24 @@ def _sample(path, arc, stations):
 
 
 def _spread(candidates, stations):
-    """Measure proposal dispersion at equal travel distances, accounting for short proposals."""
-    finite = (np.isfinite(candidates).all(axis=(1, 2)) & (candidates[:, 0] == 0).all(axis=1))
-    samples = []
-    for candidate in candidates[finite]:
-        arc = _arc(candidate)
-        samples.append(_sample(candidate, arc, stations))
-    if len(samples) < 2:
+    """Sample all proposals at matching arc lengths, clamping short ones to their endpoint."""
+    finite = np.isfinite(candidates).all(axis=(1, 2)) & (candidates[:, 0] == 0).all(axis=1)
+    paths = candidates[finite]
+    if len(paths) < 2:
         return np.zeros(len(stations))
-    samples = np.asarray(samples)
+    lengths = np.linalg.norm(np.diff(paths, axis=1), axis=2)
+    arcs = np.pad(lengths.cumsum(axis=1), ((0, 0), (1, 0))).astype(np.float64, copy=False)
+    # Batched searchsorted(..., side='right') over the short (33-point) proposal axis.
+    x = np.asarray(stations, dtype=np.float64)[None, :]
+    hi = (arcs[:, :, None] <= x).sum(axis=1)
+    lo = np.maximum(hi - 1, 0)
+    hi = np.minimum(hi, paths.shape[1] - 1)
+    rows = np.arange(len(paths))[:, None]
+    start = arcs[rows, lo]
+    delta = (arcs[rows, hi] - start)[..., None]
+    left = paths[rows, lo].astype(np.float64, copy=False)
+    slopes = np.divide(paths[rows, hi] - left, delta, out=np.zeros_like(left), where=delta > 0.)
+    samples = left + slopes * (x - start)[..., None]
     center = np.median(samples, axis=0)
     return np.median(np.linalg.norm(samples - center, axis=-1), axis=0)
 

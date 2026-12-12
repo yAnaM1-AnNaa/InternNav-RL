@@ -35,7 +35,8 @@ run block 1 coverage nextdit_preserve_block
 run start_block 1 coverage_start nextdit_preserve_block
 run answer 1 bounded nextdit_adaptive_prefix answer_first
 run answer_block 1 coverage_start nextdit_preserve_block answer_first
+run handoff 1 coverage_start nextdit_handoff answer_first
 python -m scripts.eval.summarize_streams \
-    --input "$target"/{original,cached,memory,combined,block,start_block,answer,answer_block}.jsonl \
+    --input "$target"/{original,cached,memory,combined,block,start_block,answer,answer_block,handoff}.jsonl \
     --warmup 1 --output "$target/summary.json"
 echo "$(date -Is) DONE"

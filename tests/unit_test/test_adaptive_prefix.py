@@ -59,6 +59,25 @@ def test_command_block_matches_the_emitted_controller_and_rejects_bad_sizes():
             AdaptivePrefixConfig(preserve_actions=bad)
 
 
+@pytest.mark.parametrize('dtype', [np.float32, np.float64])
+def test_batched_dispersion_matches_interpolation_at_repeated_and_short_stations(dtype):
+    from internnav.model.utils.adaptive_prefix import _sample, _spread
+    rng = np.random.default_rng(19)
+    paths = rng.normal(0., .02, (32, 33, 2)).astype(dtype)
+    paths[:, 0] = 0.
+    paths[:12, 10:15] = 0.
+    paths[12] = 0.
+    paths[13:16, 5:] = 0.
+    paths = paths.cumsum(axis=1)
+    paths[0, 7] = np.nan
+    paths[1, 0] = 1.
+    stations = np.array([0., _arc(paths[2])[10], .54, .81, 9.])
+    samples = np.stack([_sample(path, _arc(path), stations) for path in paths[2:]])
+    expected = np.median(np.linalg.norm(samples - np.median(samples, axis=0), axis=-1), axis=0)
+    np.testing.assert_array_equal(_spread(paths, stations), expected)
+    np.testing.assert_array_equal(_spread(paths[:3], stations), np.zeros_like(stations))
+
+
 def test_preserve_motion_block_roundtrips_through_the_online_selector(tmp_path):
     from scripts.eval.exported_actions import evaluate
     _recording(tmp_path, 'a', '1')
