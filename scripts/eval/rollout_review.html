@@ -73,7 +73,14 @@ footer{font-size:13px;color:var(--muted);margin:12px}
 const el=id=>document.getElementById(id)
 const data=JSON.parse(el('dataset').textContent)
 const colors=['#086c71','#c45b22','#5651a6','#397433','#995179','#3661a0','#80590e']
-const labels={direct:'原指令直达',lora:'LoRA 拆分',history_free:'无高层历史',guide:'人工分段',sentence:'按句拆分',coverage:'覆盖记忆',limited:'方向约束',memory:'覆盖记忆',answer:'回答后查询',track:'双块跟踪',outline:'起点拆分',rewrite:'按清单直达',context:'保留语境'}
+const labels={direct:'原指令直达',lora:'LoRA 拆分',history_free:'无高层历史',guide:'人工分段',sentence:'按句拆分',
+  coverage:'覆盖记忆',limited:'方向约束',memory:'覆盖记忆',answer:'回答后查询',track:'双块跟踪',
+  outline:'起点拆分',rewrite:'按清单直达',context:'保留语境',restart:'脱困后全文',resume:'脱困后剩余清单',
+  coverage_start:'覆盖记忆与起点',metric_text:'按米数与转向',meters:'按米数直走',forward:'直走 5 m',
+  answer_lora:'回答后拆分',answer_sentence:'回答后按句',coverage_lora:'覆盖记忆与拆分',stationary:'原地停车'}
+if(data.routes.some(r=>r.records.some(rec=>rec.events.some(e=>e.recovery)))){
+  document.getElementById('filter').add(new Option('触发脱困','recovery'))
+}
 const actions={move_forward:'前进',turn_left:'左转',turn_right:'右转',done:'声明完成',blocked:'受阻或分段拒绝',invalid_plan:'无效指令',repeated_plan:'重复指令',step_limit:'子任务上限',timeout:'动作超时',declared_done:'声明完成',step_timeout:'分段超时'}
 const label=i=>labels[data.arms[i].name]||data.arms[i].name
 const pct=x=>(100*x).toFixed(1)+'%'
@@ -106,6 +113,7 @@ function filter(){
     if(mode==='changed')return r.records.some((_,i)=>divergence(r,i)>=0)
     if(mode==='lost')return a[0].oracle_success&&a.slice(1).some(s=>!s.oracle_success)
     if(mode==='blocked')return a.some(s=>s.blocked_moves>0||s.status==='blocked')
+    if(mode==='recovery')return r.records.some(rec=>rec.events.some(e=>e.recovery))
     return true
   })
   if(!shown.length){
@@ -214,6 +222,13 @@ function display(){
   if(e){
     tr('div',now,'相对朝向 '+(e.pose[2]*180/Math.PI).toFixed(0)+'°')
     if(e.blocked)tr('div',now,'本次前进受阻','no')
+    if(e.turn)tr('div',now,'连续两次前进受阻，执行脱困转向','sub')
+    if(e.recovery){
+      const z=e.recovery
+      tr('div',now,'已平移 '+m(z.moved_m)+'，跳过 '+z.skipped+' 段')
+      if(e.invalid_outline)tr('div',now,'清单无效，沿用原指令','no')
+      tr('div',now,z.instruction,'sub')
+    }
     if(e.feedback)tr('div',now,'上步反馈 '+(actions[e.feedback]||e.feedback),'sub')
     if(e.local_stop&&e.plans.length)tr('div',now,'底层明确停车','yes')
     if(e.tracking.length)tr('div',now,'继续跟踪第 '+e.tracking[0]+' 步的路点','sub')

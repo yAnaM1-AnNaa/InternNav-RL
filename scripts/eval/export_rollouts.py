@@ -23,6 +23,11 @@ def serialize(record, directory, *, images):
                     tracking=[c['source'] for c in info.get('continuations', [])],
                     check=info.get('verify_route', False), heading=info.get('turn_remaining_deg'),
                     outline=info.get('outline', []))
+        if info.get('recovery_turn'):
+            step['turn'] = True
+        if 'recovery' in info:
+            step['recovery'] = info['recovery']
+            step['invalid_outline'] = bool(info.get('outline_error'))
         if images and 'rgb' in e:
             name = e['rgb']
             if name != f"{e['index']:04d}.jpg":

@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'">
+<title>DualVLN · 导航实验复核</title>
+<style>
+*{box-sizing:border-box}
+:root{--bg:#f2f5f4;--ink:#162f36;--sub:#51696f;--line:#d3dfe0;--teal:#006b66;--mint:#e5f5f0;--amber:#984807;--sand:#fff0df;--mono:"Cascadia Mono",Consolas,monospace}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.58 "Segoe UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1240px,94%);margin:24px auto 36px}
+h1,h2,h3,p,ul{margin:0}h1{font-size:clamp(24px,2.8vw,36px);letter-spacing:-.04em}h2{font-size:20px}h3{font-size:16px}
+.top,nav,.row,.toolbar,.scale{display:flex;align-items:center;flex-wrap:wrap;gap:12px;justify-content:space-between}
+.top{padding:4px 0 20px}nav{justify-content:flex-start;gap:16px}a{color:var(--teal);font-weight:600;text-underline-offset:4px;scroll-margin:15px}
+.mono{font:600 13px/1.5 var(--mono);color:var(--teal);letter-spacing:.05em;overflow-wrap:anywhere}
+small,.sub,label{font-size:13px;color:var(--sub)}.sub{margin:4px 0}strong{font-weight:650}
+section,.paper{background:white;border:1px solid var(--line);border-radius:15px;padding:21px;margin-bottom:16px;min-width:0}
+article{min-width:0}section{scroll-margin:15px}
+select{font:inherit;font-size:15px;font-weight:600;border:1px solid #b8c9ca;border-radius:8px;background:#fff;color:var(--ink);padding:8px 12px;max-width:100%}
+button{border:1px solid var(--line);border-radius:7px;background:white;color:var(--ink);font:inherit;font-size:14px;font-weight:600;line-height:1.4;cursor:pointer;padding:7px 12px}
+button[aria-pressed=true],.jump{background:var(--teal);color:#fff;border-color:var(--teal)}
+.jump{display:inline-block;border-radius:8px;padding:8px 14px;text-decoration:none;font-size:14px}
+button:hover,select:hover,.jump:hover{box-shadow:0 0 0 2px #a2d6c9}a:focus-visible,button:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #e09c4f;outline-offset:3px}
+[hidden]{display:none!important}
+#metrics{display:flex;flex-wrap:wrap;gap:5px}.toolbar{margin:18px 0 14px}
+#trial{max-width:100%;min-width:min(300px,100%)}#cohort{font-size:14px;color:var(--sub)}
+#sample{margin:4px 0 12px}.scoreboard{padding:6px 0 4px}
+.score{display:grid;grid-template-columns:minmax(140px,1.1fr) minmax(100px,2.2fr) 92px minmax(232px,1.7fr);align-items:center;gap:16px;padding:11px 0;border-top:1px solid var(--line)}
+.score strong{display:block;overflow-wrap:anywhere}.score small{display:block}.bar{height:15px;border-radius:4px;background:#edf1f2;overflow:hidden}.fill{height:100%;border-radius:4px;background:var(--teal)}.ref .fill{background:#6b818b}
+.value{font:600 21px/1.4 var(--mono);text-align:right}.delta{font:600 14px/1.65 var(--mono);letter-spacing:-.02em}
+.good{color:var(--teal)}.bad{color:var(--amber)}.box{padding:13px 16px;background:#f2f7f7;border-radius:10px}
+#explanation{line-height:1.7}.hint{font-size:13px;color:var(--sub);margin-top:9px}
+details{margin-top:12px}summary{font-weight:600;color:var(--teal);cursor:pointer;max-width:100%}
+.scroller{overflow-x:auto;margin-top:10px}table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}th{background:#f4f8f7;color:var(--sub)}
+td:first-child,th:first-child{text-align:left}td:first-child{font-family:var(--mono)}
+tr:hover td{background-color:#f2f7f7}.g{background:var(--mint)}.b{background:var(--sand)}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:0}.grid .paper{padding:17px 18px}
+.paper h3{margin:5px 0 9px}.paper p{font-size:14px}.paper .num{font:600 clamp(19px,2vw,26px)/1.6 var(--mono);letter-spacing:-.025em;color:var(--teal)}
+.paper .sub{font-size:13px}.chapter{padding:6px 0 12px}.chapter h2{font-size:19px}
+#jumpLinks{display:flex;gap:10px 22px;flex-wrap:wrap;margin:4px 0 10px}#weights{margin-top:12px}code{font-family:var(--mono);overflow-wrap:anywhere;font-size:13px}
+#notes{margin-bottom:6px}#notes p{margin:8px 0 0}footer{font-size:13px;color:var(--sub);margin:14px 2px}
+@media(max-width:880px){.grid{grid-template-columns:1fr}.score{grid-template-columns:minmax(116px,1fr) 1.8fr 85px;gap:8px 12px}.stats{grid-column:1/-1}.stats small{display:inline-block;margin-left:12px}.grid .paper{margin:0}.grid{margin-bottom:14px}}
+@media(max-width:560px){main{margin-top:12px}section,.paper{padding:14px}.top{padding-bottom:14px}
+.toolbar{margin:12px 0;align-items:stretch;flex-direction:column}select,#trial{width:100%}button{padding:6px 9px}#metrics{gap:4px}.row,nav{gap:9px}
+.score{grid-template-columns:minmax(108px,1.4fr) minmax(54px,1fr) 76px;gap:5px 9px}.value{font-size:18px}.delta{font-size:13px}
+.score small{font-size:12px}.stats small{display:block;margin:0}.box{padding:9px 11px}.jump{padding:7px 10px}.sub,small{font-size:12px}
+td,th{padding:6px}footer{font-size:12px}}
+@media print{body{background:white}main{width:100%}.jump,nav,button[aria-pressed=false]{display:none}section,.paper,.score{break-inside:avoid}.fill{print-color-adjust:exact}}
+</style>
+</head>
+<body>
+<main>
+<header class="top">
+ <div><div class="mono">DUALVLN　/　03　·　2026.12.13</div><h1>导航实验复核</h1></div>
+ <nav aria-label="实验内容"><a href="#evidence">三项能力</a><a id="subtasks" href="subtasks.html" hidden>查看拆分</a><a href="#notes">使用说明</a></nav>
+</header>
+<section id="rollouts" aria-labelledby="rt">
+ <div class="row"><h2 id="rt">闭环导航</h2><a id="open" class="jump" hidden>查看轨迹 ↗</a></div>
+ <div class="toolbar">
+  <select id="trial" aria-label="选择对照组"></select>
+  <div id="metrics" role="group" aria-label="选择指标"></div>
+ </div>
+ <div class="row"><p id="cohort"></p><span class="mono" id="key"></span></div>
+ <p id="sample" class="sub"></p>
+ <div id="scores" class="scoreboard" aria-live="polite"></div>
+ <div class="box"><p id="explanation"></p><p id="method" class="sub"></p></div>
+ <details id="scenes">
+  <summary id="sceneTitle">逐场景对照</summary>
+  <p class="hint">括号内为与第一列策略相比的差值。绿色代表表现更好，橙色代表更差。各场景对总分贡献相同。</p>
+  <div class="scroller" tabindex="0"><table><thead id="columns"></thead><tbody id="sceneRows"></tbody></table></div>
+ </details>
+ <p id="digest" class="hint"></p>
+</section>
+<div class="row chapter" id="evidence"><h2>三项能力的独立检查</h2><span class="sub">固定录像与专家路径，单列报告</span></div>
+<div class="grid" id="cards"></div>
+<section id="review" hidden>
+ <h2>从个例回查</h2>
+ <p class="sub">下列案例专门展示失去的成功、漏停或到达范围的变化。整体表现以上方全部配对样本为准。</p>
+ <nav id="jumpLinks" aria-label="失败样例"></nav>
+</section>
+<section id="notes">
+ <h2>如何读这些结果</h2>
+ <p>子任务文本比对在专家录像上进行。闭环导航由策略选择动作并改变下一帧，在目标半径内明确结束才计成功。R2R 和 Habitat-GS 使用 3 m，人工短目标使用 1.5 m。各组共享部分路线和场景，不能把组数当成独立复现次数。</p>
+ <p>查询顺序的首批结果用于探索。第二批使用没有重复的路线，仍与首批共享场景。部分试验只在预填充顺序下运行，请对照表中给出的查询设置。导航为数据子集上的模拟实验，尚未进行实机试验。</p>
+ <div id="weights" hidden><h3>本地 LoRA 权重</h3><div id="files"></div><small>校验值为 SHA-256。推理需另备 InternVLA-N1-DualVLN 基座。</small></div>
+</section>
+<footer>InternNav-RL　/　research/closed-loop-vln　·　<span id="foot"></span></footer>
+</main>
+<script type="application/json" id="records">__REVIEW_DATA__</script>
+<script>
+'use strict'
+const el=id=>document.getElementById(id)
+const info=JSON.parse(el('records').textContent)
+const add=(tag,parent,text,style='')=>{
+ const n=document.createElement(tag);n.textContent=text;n.className=style;parent.append(n);return n
+}
+const pct=x=>(100*x).toFixed(2)+'%'
+const signed=(x,n=2)=>(x>0?'+':'')+x.toFixed(n)
+const metrics={
+ success:['SR','成功率。只有在目标范围内显式结束才得分。'],
+ spl:['SPL','成功后按实际平移路径相对最短路径的长度折减。'],
+ ne_m:['NE','结束时距目标的测地距离，单位为米。越低越好。'],
+ oracle_success:['曾到达','只要进入过目标范围就计入，随后走远也仍计入。'],
+ ndtw:['nDTW','按照密集参考路径测量行进位置和先后顺序的相似度。'],
+ sdtw:['sDTW','成功回合保留 nDTW，其他回合记零。']
+}
+const names={direct:'原指令直达',lora:'逐步 LoRA',history_free:'无高层历史',guide:'人工分段',sentence:'按句拆分',
+ coverage:'覆盖记忆',limited:'方向约束',answer:'回答后查询',track:'双块跟踪',outline:'起点清单',rewrite:'按清单直达',
+ context:'保留语境',restart:'脱困后全文',resume:'脱困后剩余清单',coverage_start:'覆盖记忆与起点',
+ metric_text:'按米数与转向',meters:'按米数直走',forward:'直走 5 m',answer_lora:'回答后拆分',answer_sentence:'回答后按句',
+ coverage_lora:'覆盖记忆与拆分',stationary:'原地停车',spin:'转圈后停',travel5:'走满 5 m 停'}
+const name=a=>Object.hasOwn(names,a)?names[a]:a
+const order=x=>({prefill:'预填充',answer_first:'回答后查询'})[x]||''
+const selector=el('trial')
+for(const [id,g] of Object.entries(info.groups))selector.add(new Option(g.title,id))
+let metric='success'
+function draw(change=true){
+ const key=selector.value,g=info.groups[key],arms=Object.keys(g.arms)
+ if(!g.metrics.includes(metric))metric='success'
+ const base=g.arms[g.ref],m=metric,isNE=m==='ne_m',percent=m==='success'||m==='oracle_success'
+ const value=x=>percent?pct(x):isNE?x.toFixed(2)+' m':x.toFixed(3)
+ const diff=x=>signed(percent?100*x:x,percent||isNE?2:3)
+ const effect=x=>Math.abs(x)<1e-11?'':(x>0)!==isNE?'good':'bad'
+ const family=({r2r:'R2R · val_unseen',landmarks:'人工短目标',gs:'Habitat-GS · val'})[g.dataset]||g.dataset
+ const radius=g.dataset==='landmarks'?'1.5':'3'
+ const scale=isNE?Math.max(1,...arms.map(a=>Math.ceil(g.arms[a].macro[m]))):1
+ el('metrics').replaceChildren()
+ for(const k of g.metrics){
+  const btn=add('button',el('metrics'),metrics[k][0])
+  btn.setAttribute('aria-pressed',String(m===k))
+  btn.onclick=()=>{metric=k;draw();el('metrics').querySelector('[aria-pressed=true]').focus({preventScroll:true})}
+ }
+ el('key').textContent=key
+ el('cohort').textContent=[family,g.episodes+' 个配对任务',Object.keys(g.sizes).length+' 个场景','目标半径 '+radius+' m'].join('　/　')
+ el('sample').textContent=metrics[m][1]+(isNE?' 柱长范围 0–'+scale+' m。':' 柱长范围 0–1，越高越好。')
+ const jump=el('open')
+ jump.hidden=!g.replay
+ jump.textContent=g.subset==='_long'?'打开整批轨迹 ↗':'查看轨迹 ↗'
+ if(g.replay)jump.href=g.replay
+ else jump.removeAttribute('href')
+ el('scores').replaceChildren()
+ for(const a of arms){
+  const x=g.arms[a],row=add('div',el('scores'),'','score'+(a===g.ref?' ref':''))
+  const left=add('div',row,'')
+  add('strong',left,({answer:'原指令直达',answer_lora:'逐步 LoRA',answer_sentence:'按句拆分'})[a]||name(a))
+  add('small',left,[order(x.order),'成功 '+x.correct+'/'+g.episodes].filter(Boolean).join(' · '))
+  const bar=add('div',row,'','bar')
+  add('div',bar,'','fill').style.width=(100*x.macro[m]/scale)+'%'
+  add('span',row,value(x.macro[m]),'value')
+  const cell=add('div',row,'','stats')
+  if(a===g.ref){
+   add('span',cell,'配对基准','sub')
+   add('small',cell,'其他行显示差值及 95% 区间')
+  }else{
+   const d=x.macro[m]-base.macro[m],ci=x.ci[m]
+   add('span',cell,diff(d)+'  ['+ci.map(diff).join(', ')+']','delta '+effect(d))
+   add('small',cell,'新增成功 '+x.gained+' 条 · 失去 '+x.lost+' 条')
+  }
+ }
+ el('explanation').textContent='分数按场景等权平均，成功数按任务计数。'+(percent?'差值和区间单位为百分点。':isNE?'差值和区间单位为米。':'')+
+  '区间来自 '+g.bootstrap.draws.toLocaleString('en-US')+' 次配对场景重抽样。'
+ const note=key.includes('contact')?'受阻两次才干预，触发前重放动作，触发后重新渲染并执行。':
+  g.subset==='_stops'?'在原轨迹第一次满足规则时提前停车，按当时位置重新评分。':
+  g.dataset==='gs'?'含米数与转向的指令可让无视觉规则直接获益。直走组发出 20 次前进指令。':
+  g.dataset==='landmarks'?'每个起点配对两种目标，手工指定的目标区域有限。':
+  g.subset==='_long'?'只统计起点离目标至少 10 m 的路线。回放入口保留所有初始距离。':
+  key.includes('distant')?'独立选择的长路线，起点离目标至少 10 m，排除前两批路线。':
+  key.includes('order')?'基座、动作预算、图像流程和采样设置相同，只改变轨迹查询顺序。':
+  '无效输出、拒绝执行、受阻和超时均计入分母。'
+ el('method').textContent=note
+ el('scenes').hidden=!base.scenes
+ if(base.scenes){
+  el('columns').replaceChildren();el('sceneRows').replaceChildren()
+  const head=add('tr',el('columns'),'')
+  for(const col of ['场景','任务数',...arms.map(name)])add('th',head,col)
+  for(const [scene,size] of Object.entries(g.sizes)){
+   const tr=add('tr',el('sceneRows'),'')
+   add('td',tr,scene);add('td',tr,size)
+   for(const a of arms){
+    const y=g.arms[a].scenes[scene][m],d=y-base.scenes[scene][m]
+    const color=a===g.ref?'':effect(d)
+    add('td',tr,value(y)+(a===g.ref?'':'  ('+diff(d)+')'),color?color.slice(0,1):'')
+   }
+  }
+  el('sceneTitle').textContent='逐场景看 '+metrics[m][0]+(percent?' · 差值为百分点':'')
+ }
+ el('digest').textContent=g.sample?'本组任务编号的 SHA-256 前 16 位　'+g.sample.slice(0,16):''
+ if(change)history.replaceState(null,'','#'+key+','+m)
+}
+function card(title,summary,caption){
+ const c=add('article',el('cards'),'','paper')
+ add('h3',c,title);add('div',c,summary,'num');add('p',c,caption)
+ return c
+}
+function evidence(){
+ const {tasks,memory,motion}=info.replay
+ for(const [rows,title,caption] of [
+  [tasks,'01　子任务拆分','G3 整条完全匹配率，从标点规则到逐步 LoRA。'],
+  [memory,'02　长程记忆','G3 对至少 64 帧以前位置的覆盖率。历史输入固定为 5 张。']
+ ]){
+  const x=rows.find(v=>v.tag==='G3'),y=rows.find(v=>v.tag==='G2')
+  const c=card(title,pct(x.base)+' → '+pct(x.score),caption)
+  add('p',c,'G2　'+pct(y.base)+' → '+pct(y.score),'sub')
+  const meta=add('details',c,'');add('summary',meta,'样本与区间')
+  for(const r of rows)add('p',meta,r.tag+' · '+r.routes+' 条路线，'+r.n+(rows===tasks?' 条指令':' 个观察点')+'。差值区间 ['+r.ci.map(v=>signed(100*v)).join(', ')+'] 个百分点。','sub')
+  if(rows===tasks&&info.subtasks)add('a',c,'逐条检查指令与画面 ↗').href='subtasks.html'
+ }
+ const x=motion.find(v=>v.tag==='held')
+ const mm=v=>(1000*v).toFixed(2)
+ const c=card('03　轨迹衔接',mm(x.base)+' → '+mm(x.score)+' mm','留出组 0.5 m 衔接误差。前 4 个控制动作与筛选后中心轨迹对齐。')
+ const sum=k=>motion.reduce((t,r)=>t+r[k],0).toLocaleString('en-US')
+ add('p',c,sum('frames')+' 帧中修改 '+sum('edits')+' 条曲线，动作块改变 '+sum('changed')+' 次。','sub')
+ const meta=add('details',c,'');add('summary',meta,'误差代价')
+ const tags={main:'7 场景 / 种子 42',held:'5 场景 / 种子 314',r314:'7 场景 / 种子 314'}
+ for(const r of motion)add('p',meta,tags[r.tag]+' · '+r.n+' 对，衔接差 '+signed(1000*(r.score-r.base))+' mm，专家误差差值 '+signed(1000*r.expert)+' mm。','sub')
+ el('subtasks').hidden=!info.subtasks
+ for(const [key,text,hash] of [
+  ['ce_order','查询顺序改变后受阻','#8194nk5LbLH/730,answer,16'],
+  ['ce_limited','方向约束后失去到达 A','#8194nk5LbLH/919,limited,16'],
+  ['ce_limited','方向约束后失去到达 B','#EU6Fwq7SyZv/1231,limited,16']
+ ]){
+  const page=info.groups[key]?.replay
+  if(page){el('review').hidden=false;add('a',el('jumpLinks'),text).href=page+hash}
+ }
+ for(const [file,digest] of Object.entries(info.weights||{})){
+  el('weights').hidden=false
+  const row=add('div',el('files'),'')
+  add('a',row,(file==='full.pt'?'逐步拆分　':'起点清单　')+file).href=file
+  add('code',row,'　'+digest)
+ }
+ el('foot').textContent=info.summary?'由仓库聚合结果生成，仅含汇总值。':'离线数据。已在导出时核对各组评分文件和所列权重的 SHA-256。'
+}
+function openHash(){
+ const [key,m]=location.hash.slice(1).split(',')
+ if(Object.hasOwn(info.groups,key)){
+  selector.value=key
+  if(Object.hasOwn(metrics,m))metric=m
+ }
+ draw(false)
+}
+selector.onchange=()=>draw()
+window.addEventListener('hashchange',openHash)
+evidence()
+openHash()
+</script>
+</body>
+</html>

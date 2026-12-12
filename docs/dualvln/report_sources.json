@@ -143,6 +143,22 @@
       "split": "val_unseen",
       "uid_sha256": "b4f2b937e473cf14f9a8813a4148eaa68e1bd455c8d38823c8b232c438a2329a",
       "long": false
+    },
+    "ce_extra": {
+      "reference": "direct",
+      "arms": {
+        "direct": "ce_extra/direct",
+        "lora": "ce_extra/lora",
+        "sentence": "ce_extra/sentence"
+      },
+      "scenes": 10,
+      "episodes": 60,
+      "limit": 12,
+      "split": "val_unseen",
+      "uid_sha256": "dee83a6387faf03f7121596ffa023c0462e9b7c624f902d4a7727d5c664175c1",
+      "long": true,
+      "skip": 6,
+      "stops": true
     }
   }
 }
