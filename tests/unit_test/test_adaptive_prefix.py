@@ -70,6 +70,27 @@ def test_preserve_motion_block_roundtrips_through_the_online_selector(tmp_path):
     assert not any(result['rejected'].values())
 
 
+def test_offset_comparison_keeps_the_original_cohort_and_breaks_at_gaps(tmp_path):
+    from scripts.eval.exported_actions import RESTORATION, _strata, evaluate
+    _recording(tmp_path, 'a', '1')
+    _recording(tmp_path, 'b', '2', offset=.1)
+    baseline = evaluate(tmp_path)
+    result = evaluate(tmp_path, RESTORATION, stratify=True)
+    assert set(result['variants']) == {'center', 'block', 'recenter', 'half'}
+    assert result['counts']['adjacent'] == 6
+    for name in ('prefix_m', 'expert_m'):
+        assert result['summary'][name]['comparisons']['block_minus_center'] == (
+            baseline['summary'][name]['comparisons']['block_minus_center'])
+    for row in result['routes']:
+        assert row['n'].get('prefix_fresh_m', 0) == 0  # Only plan change is across a gap.
+        assert row['n']['prefix_reused_m'] == row['n']['prefix_m']
+        assert row['n']['prefix_turn_m'] + row['n']['prefix_straight_m'] == row['n']['prefix_m']
+    first, second = np.deg2rad([0, 0, 179]), np.deg2rad([0, 0, -179])
+    assert _strata(first, second, [0, 1], 1) == ['straight', 'fresh']
+    assert _strata(first, second, None, 1) == ['straight']
+    assert _strata(None, second, None, 0) == ()
+
+
 def test_advancing_and_rotating_reprojects_the_same_world_path():
     first_pose = np.array([2.0, -1.0, np.pi / 3])
     world = _path() @ _rotation(first_pose[2]).T + first_pose[:2]
