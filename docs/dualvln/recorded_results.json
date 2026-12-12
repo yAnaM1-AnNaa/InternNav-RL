@@ -6345,6 +6345,856 @@
       },
       "uid_sha256": "dee83a6387faf03f7121596ffa023c0462e9b7c624f902d4a7727d5c664175c1"
     },
+    "ce_extra_answer": {
+      "bootstrap": {
+        "draws": 10000,
+        "seed": 42,
+        "unit": "scene"
+      },
+      "episodes": 60,
+      "min_start_m": 0.0,
+      "paired": {
+        "lora": {
+          "gained": 10,
+          "lost": 15,
+          "ndtw": {
+            "ci95": [
+              -0.11811884822706897,
+              -0.02659725630537295
+            ],
+            "delta": -0.07052217213797754
+          },
+          "ne_m": {
+            "ci95": [
+              0.46685912784188993,
+              2.0421683746203785
+            ],
+            "delta": 1.1860272015134494
+          },
+          "oracle_success": {
+            "ci95": [
+              -0.23333333333333334,
+              -1.1102230246251566e-17
+            ],
+            "delta": -0.11666666666666667
+          },
+          "s2": {
+            "ci95": [
+              -7.25,
+              -2.499999999999999
+            ],
+            "delta": -4.866666666666665
+          },
+          "sdtw": {
+            "ci95": [
+              -0.19629349550263814,
+              -0.0020913551338995894
+            ],
+            "delta": -0.09143320197197016
+          },
+          "spl": {
+            "ci95": [
+              -0.19117022077590598,
+              0.012611380194737084
+            ],
+            "delta": -0.08129899578231872
+          },
+          "strict_1m": {
+            "ci95": [
+              -0.26666666666666666,
+              -0.08333333333333333
+            ],
+            "delta": -0.16666666666666669
+          },
+          "success": {
+            "ci95": [
+              -0.2,
+              0.016666666666666666
+            ],
+            "delta": -0.08333333333333333
+          }
+        }
+      },
+      "reference": "direct",
+      "reference_paths": {
+        "distance": "euclidean_3d",
+        "episodes": 1839,
+        "ground_truth": "46a2e02c4a5e3b9d3d3c936009cbe1a4e9ea8f34156589f1e69ff1ff7080c044",
+        "manifest": "d173d8028537f30ab652dc5d24ead737e2b6010b6a4599f974351685710d18e8",
+        "matching": "exact_dtw_no_repeated_agent_locations",
+        "preprocessed": "1767a407e2c8a011fbb7abece76cd64c5b39ff9fa0e9e340ebdce5a490d167c3",
+        "split": "val_unseen"
+      },
+      "scene_sizes": {
+        "2azQ1b91cZZ": 6,
+        "8194nk5LbLH": 6,
+        "EU6Fwq7SyZv": 6,
+        "QUCTc6BB5sX": 6,
+        "TbHJrupSAjP": 6,
+        "X7HyMhZNoso": 6,
+        "Z6MFQCViBuw": 6,
+        "oLBMNvg9in8": 6,
+        "x8F5xyUWy9e": 6,
+        "zsNo4HB9uLZ": 6
+      },
+      "scenes": 10,
+      "scores": {
+        "direct": {
+          "config": {
+            "adapter": "ee950d962deb28adf599eb8979edb678a33de0677df3e619f642811a4fc31d76",
+            "budget": 120,
+            "dataset": "r2r",
+            "down_limit": 3,
+            "keep_near": false,
+            "manifest": "d173d8028537f30ab652dc5d24ead737e2b6010b6a4599f974351685710d18e8",
+            "protocol": 1,
+            "seed": 42,
+            "switches": {
+              "ATTN_IMPLEMENTATION": "sdpa",
+              "MEMORY_GAIN": null,
+              "MEMORY_ISOLATE": null,
+              "PREPROCESS_CACHE": "1",
+              "QUERY_ORDER": "answer_first",
+              "S1_CUDA_GRAPH": "1",
+              "S1_EULER_STEPS": "4",
+              "S1_FAST_PATH": "1",
+              "S1_NOISE": "shared",
+              "S1_RGB_GRAPH": "1",
+              "VECTORIZED_VISION": "1",
+              "VERIFY_GOAL_DONE": null,
+              "VISUAL_HISTORY_MODE": null
+            }
+          },
+          "macro": {
+            "blocked": 0.2333333333333333,
+            "blocked_moves": 0.8166666666666667,
+            "closest_m": 3.510528550731639,
+            "dit": 11.466666666666667,
+            "done": 0.6166666666666668,
+            "elapsed_s": 10.138551152233415,
+            "empty_path": 0.0,
+            "false_stop": 0.18333333333333332,
+            "forward_moves": 32.016666666666666,
+            "initial_m": 8.823821838696798,
+            "invalid_plan": 0.0,
+            "look_down": 11.466666666666667,
+            "look_limit": 0.0,
+            "missed_stop": 0.13333333333333333,
+            "model_plans": 0.0,
+            "moves": 68.51666666666665,
+            "ndtw": 0.6930625605039029,
+            "ne_m": 4.494286734859149,
+            "off_mesh": 0.0,
+            "oracle_success": 0.5666666666666667,
+            "outline_calls": 0.0,
+            "path_m": 7.914896077726101,
+            "plans": 0.0,
+            "progress_m": 4.329535103837649,
+            "repeated_plan": 0.0,
+            "replans": 0.0,
+            "s2": 30.85,
+            "sdtw": 0.39926254681593365,
+            "spl": 0.4178014532128704,
+            "step_limit": 0.0,
+            "strict_1m": 0.25,
+            "subtask_timeout": 0.0,
+            "success": 0.4333333333333333,
+            "timeout": 0.15
+          },
+          "pairs": {},
+          "policy": "direct",
+          "statuses": {
+            "blocked": 14,
+            "done": 37,
+            "timeout": 9
+          },
+          "successes": 26
+        },
+        "lora": {
+          "config": {
+            "adapter": "ee950d962deb28adf599eb8979edb678a33de0677df3e619f642811a4fc31d76",
+            "budget": 120,
+            "dataset": "r2r",
+            "down_limit": 3,
+            "keep_near": false,
+            "manifest": "d173d8028537f30ab652dc5d24ead737e2b6010b6a4599f974351685710d18e8",
+            "protocol": 1,
+            "seed": 42,
+            "switches": {
+              "ATTN_IMPLEMENTATION": "sdpa",
+              "MEMORY_GAIN": null,
+              "MEMORY_ISOLATE": null,
+              "PREPROCESS_CACHE": "1",
+              "QUERY_ORDER": "answer_first",
+              "S1_CUDA_GRAPH": "1",
+              "S1_EULER_STEPS": "4",
+              "S1_FAST_PATH": "1",
+              "S1_NOISE": "shared",
+              "S1_RGB_GRAPH": "1",
+              "VECTORIZED_VISION": "1",
+              "VERIFY_GOAL_DONE": null,
+              "VISUAL_HISTORY_MODE": null
+            }
+          },
+          "macro": {
+            "blocked": 0.15,
+            "blocked_moves": 0.45,
+            "closest_m": 4.438675492753585,
+            "dit": 9.933333333333334,
+            "done": 0.8333333333333333,
+            "elapsed_s": 8.681066942617083,
+            "empty_path": 0.0,
+            "false_stop": 0.4833333333333333,
+            "forward_moves": 27.866666666666664,
+            "initial_m": 8.823821838696798,
+            "invalid_plan": 0.0,
+            "look_down": 9.933333333333334,
+            "look_limit": 0.0,
+            "missed_stop": 0.09999999999999999,
+            "model_plans": 3.2,
+            "moves": 53.75,
+            "ndtw": 0.6225403883659254,
+            "ne_m": 5.680313936372598,
+            "off_mesh": 0.0,
+            "oracle_success": 0.45,
+            "outline_calls": 0.0,
+            "path_m": 6.937133549932364,
+            "plans": 3.2,
+            "progress_m": 3.1435079023242,
+            "repeated_plan": 0.0,
+            "replans": 2.2,
+            "s2": 25.98333333333333,
+            "sdtw": 0.3078293448439635,
+            "spl": 0.3365024574305516,
+            "step_limit": 0.0,
+            "strict_1m": 0.08333333333333333,
+            "subtask_timeout": 1.1333333333333333,
+            "success": 0.35,
+            "timeout": 0.016666666666666666
+          },
+          "pairs": {},
+          "policy": "lora",
+          "statuses": {
+            "blocked": 9,
+            "done": 50,
+            "timeout": 1
+          },
+          "successes": 21
+        }
+      },
+      "uid_sha256": "dee83a6387faf03f7121596ffa023c0462e9b7c624f902d4a7727d5c664175c1"
+    },
+    "ce_extra_answer_long": {
+      "bootstrap": {
+        "draws": 10000,
+        "seed": 42,
+        "unit": "scene"
+      },
+      "episodes": 19,
+      "min_start_m": 10.0,
+      "paired": {
+        "lora": {
+          "gained": 3,
+          "lost": 4,
+          "ndtw": {
+            "ci95": [
+              -0.10819967919020368,
+              -0.008078801891380518
+            ],
+            "delta": -0.0590958759448159
+          },
+          "ne_m": {
+            "ci95": [
+              0.35481082342919873,
+              2.5029858379136947
+            ],
+            "delta": 1.3512763449123926
+          },
+          "oracle_success": {
+            "ci95": [
+              -0.24285714285714285,
+              0.0
+            ],
+            "delta": -0.09999999999999999
+          },
+          "s2": {
+            "ci95": [
+              -6.204761904761903,
+              9.028571428571428
+            ],
+            "delta": 0.05238095238095296
+          },
+          "sdtw": {
+            "ci95": [
+              -0.21756214287209183,
+              0.12456732795776716
+            ],
+            "delta": -0.04361688021585091
+          },
+          "spl": {
+            "ci95": [
+              -0.23779514394615647,
+              0.15785905481005488
+            ],
+            "delta": -0.03332391767806827
+          },
+          "strict_1m": {
+            "ci95": [
+              -0.29761904761904756,
+              0.09523809523809523
+            ],
+            "delta": -0.10714285714285714
+          },
+          "success": {
+            "ci95": [
+              -0.25,
+              0.1619047619047619
+            ],
+            "delta": -0.04047619047619048
+          }
+        }
+      },
+      "reference": "direct",
+      "reference_paths": {
+        "distance": "euclidean_3d",
+        "episodes": 1839,
+        "ground_truth": "46a2e02c4a5e3b9d3d3c936009cbe1a4e9ea8f34156589f1e69ff1ff7080c044",
+        "manifest": "d173d8028537f30ab652dc5d24ead737e2b6010b6a4599f974351685710d18e8",
+        "matching": "exact_dtw_no_repeated_agent_locations",
+        "preprocessed": "1767a407e2c8a011fbb7abece76cd64c5b39ff9fa0e9e340ebdce5a490d167c3",
+        "split": "val_unseen"
+      },
+      "scene_sizes": {
+        "2azQ1b91cZZ": 2,
+        "8194nk5LbLH": 1,
+        "EU6Fwq7SyZv": 3,
+        "QUCTc6BB5sX": 5,
+        "Z6MFQCViBuw": 4,
+        "x8F5xyUWy9e": 1,
+        "zsNo4HB9uLZ": 3
+      },
+      "scenes": 7,
+      "scores": {
+        "direct": {
+          "config": {
+            "adapter": "ee950d962deb28adf599eb8979edb678a33de0677df3e619f642811a4fc31d76",
+            "budget": 120,
+            "dataset": "r2r",
+            "down_limit": 3,
+            "keep_near": false,
+            "manifest": "d173d8028537f30ab652dc5d24ead737e2b6010b6a4599f974351685710d18e8",
+            "protocol": 1,
+            "seed": 42,
+            "switches": {
+              "ATTN_IMPLEMENTATION": "sdpa",
+              "MEMORY_GAIN": null,
+              "MEMORY_ISOLATE": null,
+              "PREPROCESS_CACHE": "1",
+              "QUERY_ORDER": "answer_first",
+              "S1_CUDA_GRAPH": "1",
+              "S1_EULER_STEPS": "4",
+              "S1_FAST_PATH": "1",
+              "S1_NOISE": "shared",
+              "S1_RGB_GRAPH": "1",
+              "VECTORIZED_VISION": "1",
+              "VERIFY_GOAL_DONE": null,
+              "VISUAL_HISTORY_MODE": null
+            }
+          },
+          "macro": {
+            "blocked": 0.17142857142857143,
+            "blocked_moves": 0.5142857142857143,
+            "closest_m": 4.563409079646781,
+            "dit": 13.323809523809524,
+            "done": 0.7047619047619048,
+            "elapsed_s": 10.570461267290947,
+            "empty_path": 0.0,
+            "false_stop": 0.3261904761904762,
+            "forward_moves": 39.31190476190476,
+            "initial_m": 11.702279531388056,
+            "invalid_plan": 0.0,
+            "look_down": 13.323809523809524,
+            "look_limit": 0.0,
+            "missed_stop": 0.09523809523809523,
+            "model_plans": 0.0,
+            "moves": 66.83095238095238,
+            "ndtw": 0.6657375982201623,
+            "ne_m": 5.362651182072503,
+            "off_mesh": 0.0,
+            "oracle_success": 0.4738095238095238,
+            "outline_calls": 0.0,
+            "path_m": 9.76718430750793,
+            "plans": 0.0,
+            "progress_m": 6.339628349315552,
+            "repeated_plan": 0.0,
+            "replans": 0.0,
+            "s2": 31.83095238095238,
+            "sdtw": 0.3432621648464228,
+            "spl": 0.3594148204359902,
+            "step_limit": 0.0,
+            "strict_1m": 0.23095238095238096,
+            "subtask_timeout": 0.0,
+            "success": 0.37857142857142856,
+            "timeout": 0.12380952380952381
+          },
+          "pairs": {},
+          "policy": "direct",
+          "statuses": {
+            "blocked": 2,
+            "done": 14,
+            "timeout": 3
+          },
+          "successes": 9
+        },
+        "lora": {
+          "config": {
+            "adapter": "ee950d962deb28adf599eb8979edb678a33de0677df3e619f642811a4fc31d76",
+            "budget": 120,
+            "dataset": "r2r",
+            "down_limit": 3,
+            "keep_near": false,
+            "manifest": "d173d8028537f30ab652dc5d24ead737e2b6010b6a4599f974351685710d18e8",
+            "protocol": 1,
+            "seed": 42,
+            "switches": {
+              "ATTN_IMPLEMENTATION": "sdpa",
+              "MEMORY_GAIN": null,
+              "MEMORY_ISOLATE": null,
+              "PREPROCESS_CACHE": "1",
+              "QUERY_ORDER": "answer_first",
+              "S1_CUDA_GRAPH": "1",
+              "S1_EULER_STEPS": "4",
+              "S1_FAST_PATH": "1",
+              "S1_NOISE": "shared",
+              "S1_RGB_GRAPH": "1",
+              "VECTORIZED_VISION": "1",
+              "VERIFY_GOAL_DONE": null,
+              "VISUAL_HISTORY_MODE": null
+            }
+          },
+          "macro": {
+            "blocked": 0.11904761904761904,
+            "blocked_moves": 0.35714285714285715,
+            "closest_m": 5.412010129292805,
+            "dit": 12.788095238095238,
+            "done": 0.8095238095238094,
+            "elapsed_s": 10.7870542311735,
+            "empty_path": 0.0,
+            "false_stop": 0.4714285714285714,
+            "forward_moves": 37.55238095238095,
+            "initial_m": 11.702279531388056,
+            "invalid_plan": 0.0,
+            "look_down": 12.788095238095238,
+            "look_limit": 0.0,
+            "missed_stop": 0.03571428571428571,
+            "model_plans": 3.4476190476190474,
+            "moves": 66.66190476190476,
+            "ndtw": 0.6066417222753463,
+            "ne_m": 6.713927526984896,
+            "off_mesh": 0.0,
+            "oracle_success": 0.3738095238095238,
+            "outline_calls": 0.0,
+            "path_m": 9.342988074980605,
+            "plans": 3.4476190476190474,
+            "progress_m": 4.98835200440316,
+            "repeated_plan": 0.0,
+            "replans": 2.4476190476190474,
+            "s2": 31.883333333333333,
+            "sdtw": 0.2996452846305719,
+            "spl": 0.3260909027579219,
+            "step_limit": 0.0,
+            "strict_1m": 0.12380952380952381,
+            "subtask_timeout": 1.3333333333333335,
+            "success": 0.3380952380952381,
+            "timeout": 0.07142857142857142
+          },
+          "pairs": {},
+          "policy": "lora",
+          "statuses": {
+            "blocked": 2,
+            "done": 16,
+            "timeout": 1
+          },
+          "successes": 8
+        }
+      },
+      "uid_sha256": "8dc46bab2b81f6355c99b659594aa58b6c837cd5d41d457117c93c199fa75483"
+    },
+    "ce_extra_answer_stops": {
+      "bootstrap": {
+        "draws": 10000,
+        "seed": 42,
+        "unit": "scene"
+      },
+      "episodes": 60,
+      "min_start_m": 0.0,
+      "paired": {
+        "spin": {
+          "gained": 1,
+          "lost": 1,
+          "ndtw": {
+            "ci95": [
+              -0.023691010992432305,
+              0.0
+            ],
+            "delta": -0.010009773652927757
+          },
+          "ne_m": {
+            "ci95": [
+              0.0,
+              0.36838468561569837
+            ],
+            "delta": 0.15857552637656525
+          },
+          "oracle_success": {
+            "ci95": [
+              -0.08333333333333331,
+              0.0
+            ],
+            "delta": -0.033333333333333326
+          },
+          "s2": {
+            "ci95": [
+              -3.3166666666666655,
+              -0.49999999999999967
+            ],
+            "delta": -1.7999999999999994
+          },
+          "sdtw": {
+            "ci95": [
+              -0.04594462974807175,
+              0.028528067764391242
+            ],
+            "delta": -0.005606850432314112
+          },
+          "spl": {
+            "ci95": [
+              -0.04853708044274191,
+              0.04336260967880376
+            ],
+            "delta": -0.0010813690937703374
+          },
+          "strict_1m": {
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "delta": 0.0
+          },
+          "success": {
+            "ci95": [
+              -0.05,
+              0.04999999999999999
+            ],
+            "delta": -2.7755575615628915e-18
+          }
+        },
+        "travel5": {
+          "gained": 0,
+          "lost": 14,
+          "ndtw": {
+            "ci95": [
+              -0.15858815479161978,
+              -0.055798650806059634
+            ],
+            "delta": -0.10483477973957525
+          },
+          "ne_m": {
+            "ci95": [
+              0.6539569515859086,
+              2.2219318855678036
+            ],
+            "delta": 1.4109937513868016
+          },
+          "oracle_success": {
+            "ci95": [
+              -0.4666666666666667,
+              -0.26666666666666666
+            ],
+            "delta": -0.3666666666666666
+          },
+          "s2": {
+            "ci95": [
+              -15.45,
+              -9.599999999999998
+            ],
+            "delta": -12.6
+          },
+          "sdtw": {
+            "ci95": [
+              -0.2917688454911716,
+              -0.13833047976559074
+            ],
+            "delta": -0.21440030616437517
+          },
+          "spl": {
+            "ci95": [
+              -0.29599558511558505,
+              -0.14351737089966224
+            ],
+            "delta": -0.2202101067050998
+          },
+          "strict_1m": {
+            "ci95": [
+              -0.2666666666666667,
+              -0.09999999999999999
+            ],
+            "delta": -0.18333333333333335
+          },
+          "success": {
+            "ci95": [
+              -0.3166666666666667,
+              -0.15
+            ],
+            "delta": -0.23333333333333334
+          }
+        }
+      },
+      "reference": "direct",
+      "reference_paths": {
+        "distance": "euclidean_3d",
+        "episodes": 1839,
+        "ground_truth": "46a2e02c4a5e3b9d3d3c936009cbe1a4e9ea8f34156589f1e69ff1ff7080c044",
+        "manifest": "d173d8028537f30ab652dc5d24ead737e2b6010b6a4599f974351685710d18e8",
+        "matching": "exact_dtw_no_repeated_agent_locations",
+        "preprocessed": "1767a407e2c8a011fbb7abece76cd64c5b39ff9fa0e9e340ebdce5a490d167c3",
+        "split": "val_unseen"
+      },
+      "scene_sizes": {
+        "2azQ1b91cZZ": 6,
+        "8194nk5LbLH": 6,
+        "EU6Fwq7SyZv": 6,
+        "QUCTc6BB5sX": 6,
+        "TbHJrupSAjP": 6,
+        "X7HyMhZNoso": 6,
+        "Z6MFQCViBuw": 6,
+        "oLBMNvg9in8": 6,
+        "x8F5xyUWy9e": 6,
+        "zsNo4HB9uLZ": 6
+      },
+      "scenes": 10,
+      "scores": {
+        "direct": {
+          "config": {
+            "adapter": "ee950d962deb28adf599eb8979edb678a33de0677df3e619f642811a4fc31d76",
+            "budget": 120,
+            "dataset": "r2r",
+            "down_limit": 3,
+            "keep_near": false,
+            "manifest": "d173d8028537f30ab652dc5d24ead737e2b6010b6a4599f974351685710d18e8",
+            "protocol": 1,
+            "seed": 42,
+            "switches": {
+              "ATTN_IMPLEMENTATION": "sdpa",
+              "MEMORY_GAIN": null,
+              "MEMORY_ISOLATE": null,
+              "PREPROCESS_CACHE": "1",
+              "QUERY_ORDER": "answer_first",
+              "S1_CUDA_GRAPH": "1",
+              "S1_EULER_STEPS": "4",
+              "S1_FAST_PATH": "1",
+              "S1_NOISE": "shared",
+              "S1_RGB_GRAPH": "1",
+              "VECTORIZED_VISION": "1",
+              "VERIFY_GOAL_DONE": null,
+              "VISUAL_HISTORY_MODE": null
+            }
+          },
+          "macro": {
+            "blocked": 0.2333333333333333,
+            "blocked_moves": 0.8166666666666667,
+            "closest_m": 3.510528550731639,
+            "dit": 11.466666666666667,
+            "done": 0.6166666666666668,
+            "empty_path": 0.0,
+            "false_stop": 0.18333333333333332,
+            "forward_moves": 32.016666666666666,
+            "initial_m": 8.823821838696798,
+            "invalid_plan": 0.0,
+            "look_down": 11.466666666666667,
+            "look_limit": 0.0,
+            "missed_stop": 0.13333333333333333,
+            "model_plans": 0.0,
+            "moves": 68.51666666666665,
+            "ndtw": 0.6930625605039029,
+            "ne_m": 4.494286734859149,
+            "off_mesh": 0.0,
+            "oracle_success": 0.5666666666666667,
+            "outline_calls": 0.0,
+            "path_m": 7.914896077726101,
+            "plans": 0.0,
+            "progress_m": 4.329535103837649,
+            "repeated_plan": 0.0,
+            "replans": 0.0,
+            "s2": 30.85,
+            "sdtw": 0.39926254681593365,
+            "spl": 0.4178014532128704,
+            "step_limit": 0.0,
+            "strict_1m": 0.25,
+            "subtask_timeout": 0.0,
+            "success": 0.4333333333333333,
+            "timeout": 0.15
+          },
+          "pairs": {},
+          "policy": "direct",
+          "statuses": {
+            "blocked": 14,
+            "done": 37,
+            "timeout": 9
+          },
+          "successes": 26
+        },
+        "spin": {
+          "config": {
+            "adapter": "ee950d962deb28adf599eb8979edb678a33de0677df3e619f642811a4fc31d76",
+            "budget": 120,
+            "dataset": "r2r",
+            "derived_from": "direct",
+            "down_limit": 3,
+            "keep_near": false,
+            "manifest": "d173d8028537f30ab652dc5d24ead737e2b6010b6a4599f974351685710d18e8",
+            "protocol": 1,
+            "seed": 42,
+            "stop_rule": "spin",
+            "switches": {
+              "ATTN_IMPLEMENTATION": "sdpa",
+              "MEMORY_GAIN": null,
+              "MEMORY_ISOLATE": null,
+              "PREPROCESS_CACHE": "1",
+              "QUERY_ORDER": "answer_first",
+              "S1_CUDA_GRAPH": "1",
+              "S1_EULER_STEPS": "4",
+              "S1_FAST_PATH": "1",
+              "S1_NOISE": "shared",
+              "S1_RGB_GRAPH": "1",
+              "VECTORIZED_VISION": "1",
+              "VERIFY_GOAL_DONE": null,
+              "VISUAL_HISTORY_MODE": null
+            }
+          },
+          "failures_at_trigger": 4,
+          "macro": {
+            "blocked": 0.21666666666666665,
+            "blocked_moves": 0.7666666666666666,
+            "closest_m": 3.6525512120996906,
+            "dit": 11.1,
+            "done": 0.6833333333333333,
+            "empty_path": 0.0,
+            "false_stop": 0.25,
+            "forward_moves": 31.166666666666664,
+            "initial_m": 8.823821838696798,
+            "invalid_plan": 0.0,
+            "look_down": 11.1,
+            "look_limit": 0.0,
+            "missed_stop": 0.09999999999999999,
+            "model_plans": 0.0,
+            "moves": 63.5,
+            "ndtw": 0.6830527868509753,
+            "ne_m": 4.652862261235715,
+            "off_mesh": 0.0,
+            "oracle_success": 0.5333333333333334,
+            "outline_calls": 0.0,
+            "path_m": 7.711813790735354,
+            "plans": 0.0,
+            "progress_m": 4.170959577461084,
+            "repeated_plan": 0.0,
+            "replans": 0.0,
+            "s2": 29.05,
+            "sdtw": 0.3936556963836196,
+            "spl": 0.41672008411910005,
+            "step_limit": 0.0,
+            "strict_1m": 0.25,
+            "subtask_timeout": 0.0,
+            "success": 0.4333333333333333,
+            "timeout": 0.09999999999999999
+          },
+          "pairs": {},
+          "policy": "spin",
+          "statuses": {
+            "blocked": 13,
+            "done": 41,
+            "timeout": 6
+          },
+          "successes": 26,
+          "triggers": 7
+        },
+        "travel5": {
+          "config": {
+            "adapter": "ee950d962deb28adf599eb8979edb678a33de0677df3e619f642811a4fc31d76",
+            "budget": 120,
+            "dataset": "r2r",
+            "derived_from": "direct",
+            "down_limit": 3,
+            "keep_near": false,
+            "manifest": "d173d8028537f30ab652dc5d24ead737e2b6010b6a4599f974351685710d18e8",
+            "protocol": 1,
+            "seed": 42,
+            "stop_rule": "travel5",
+            "switches": {
+              "ATTN_IMPLEMENTATION": "sdpa",
+              "MEMORY_GAIN": null,
+              "MEMORY_ISOLATE": null,
+              "PREPROCESS_CACHE": "1",
+              "QUERY_ORDER": "answer_first",
+              "S1_CUDA_GRAPH": "1",
+              "S1_EULER_STEPS": "4",
+              "S1_FAST_PATH": "1",
+              "S1_NOISE": "shared",
+              "S1_RGB_GRAPH": "1",
+              "VECTORIZED_VISION": "1",
+              "VERIFY_GOAL_DONE": null,
+              "VISUAL_HISTORY_MODE": null
+            }
+          },
+          "failures_at_trigger": 37,
+          "macro": {
+            "blocked": 0.11666666666666665,
+            "blocked_moves": 0.4,
+            "closest_m": 5.639590914547444,
+            "dit": 6.5,
+            "done": 0.8166666666666668,
+            "empty_path": 0.0,
+            "false_stop": 0.6166666666666667,
+            "forward_moves": 17.6,
+            "initial_m": 8.823821838696798,
+            "invalid_plan": 0.0,
+            "look_down": 6.5,
+            "look_limit": 0.0,
+            "missed_stop": 0.0,
+            "model_plans": 0.0,
+            "moves": 42.68333333333334,
+            "ndtw": 0.5882277807643278,
+            "ne_m": 5.9052804862459505,
+            "off_mesh": 0.0,
+            "oracle_success": 0.2,
+            "outline_calls": 0.0,
+            "path_m": 4.383662840999776,
+            "plans": 0.0,
+            "progress_m": 2.918541352450848,
+            "repeated_plan": 0.0,
+            "replans": 0.0,
+            "s2": 18.249999999999996,
+            "sdtw": 0.18486224065155854,
+            "spl": 0.19759134650777055,
+            "step_limit": 0.0,
+            "strict_1m": 0.06666666666666667,
+            "subtask_timeout": 0.0,
+            "success": 0.2,
+            "timeout": 0.06666666666666667
+          },
+          "pairs": {},
+          "policy": "travel5",
+          "statuses": {
+            "blocked": 7,
+            "done": 49,
+            "timeout": 4
+          },
+          "successes": 12,
+          "triggers": 47
+        }
+      },
+      "uid_sha256": "dee83a6387faf03f7121596ffa023c0462e9b7c624f902d4a7727d5c664175c1"
+    },
     "ce_extra_long": {
       "bootstrap": {
         "draws": 10000,
@@ -6708,6 +7558,960 @@
             "blocked": 13,
             "done": 3,
             "invalid_plan": 3
+          },
+          "successes": 2
+        }
+      },
+      "uid_sha256": "8dc46bab2b81f6355c99b659594aa58b6c837cd5d41d457117c93c199fa75483"
+    },
+    "ce_extra_order": {
+      "bootstrap": {
+        "draws": 10000,
+        "seed": 42,
+        "unit": "scene"
+      },
+      "episodes": 60,
+      "min_start_m": 0.0,
+      "paired": {
+        "answer": {
+          "gained": 20,
+          "lost": 4,
+          "ndtw": {
+            "ci95": [
+              0.08442058871714835,
+              0.2399310071363576
+            ],
+            "delta": 0.16489936306652178
+          },
+          "ne_m": {
+            "ci95": [
+              -2.6312705753619468,
+              -0.1585432246451585
+            ],
+            "delta": -1.5143415754040084
+          },
+          "oracle_success": {
+            "ci95": [
+              0.2166666666666667,
+              0.45
+            ],
+            "delta": 0.33333333333333337
+          },
+          "s2": {
+            "ci95": [
+              7.4833333333333325,
+              13.4
+            ],
+            "delta": 10.283333333333333
+          },
+          "sdtw": {
+            "ci95": [
+              0.11645095373043372,
+              0.38779456029453463
+            ],
+            "delta": 0.25589629830292615
+          },
+          "spl": {
+            "ci95": [
+              0.13512964891221427,
+              0.4035707026413903
+            ],
+            "delta": 0.27146166631981433
+          },
+          "strict_1m": {
+            "ci95": [
+              0.06666666666666668,
+              0.2833333333333333
+            ],
+            "delta": 0.18333333333333335
+          },
+          "success": {
+            "ci95": [
+              0.11666666666666665,
+              0.4000000000000001
+            ],
+            "delta": 0.2666666666666667
+          }
+        }
+      },
+      "reference": "direct",
+      "reference_paths": {
+        "distance": "euclidean_3d",
+        "episodes": 1839,
+        "ground_truth": "46a2e02c4a5e3b9d3d3c936009cbe1a4e9ea8f34156589f1e69ff1ff7080c044",
+        "manifest": "d173d8028537f30ab652dc5d24ead737e2b6010b6a4599f974351685710d18e8",
+        "matching": "exact_dtw_no_repeated_agent_locations",
+        "preprocessed": "1767a407e2c8a011fbb7abece76cd64c5b39ff9fa0e9e340ebdce5a490d167c3",
+        "split": "val_unseen"
+      },
+      "scene_sizes": {
+        "2azQ1b91cZZ": 6,
+        "8194nk5LbLH": 6,
+        "EU6Fwq7SyZv": 6,
+        "QUCTc6BB5sX": 6,
+        "TbHJrupSAjP": 6,
+        "X7HyMhZNoso": 6,
+        "Z6MFQCViBuw": 6,
+        "oLBMNvg9in8": 6,
+        "x8F5xyUWy9e": 6,
+        "zsNo4HB9uLZ": 6
+      },
+      "scenes": 10,
+      "scores": {
+        "answer": {
+          "config": {
+            "adapter": "ee950d962deb28adf599eb8979edb678a33de0677df3e619f642811a4fc31d76",
+            "budget": 120,
+            "dataset": "r2r",
+            "down_limit": 3,
+            "keep_near": false,
+            "manifest": "d173d8028537f30ab652dc5d24ead737e2b6010b6a4599f974351685710d18e8",
+            "protocol": 1,
+            "seed": 42,
+            "switches": {
+              "ATTN_IMPLEMENTATION": "sdpa",
+              "MEMORY_GAIN": null,
+              "MEMORY_ISOLATE": null,
+              "PREPROCESS_CACHE": "1",
+              "QUERY_ORDER": "answer_first",
+              "S1_CUDA_GRAPH": "1",
+              "S1_EULER_STEPS": "4",
+              "S1_FAST_PATH": "1",
+              "S1_NOISE": "shared",
+              "S1_RGB_GRAPH": "1",
+              "VECTORIZED_VISION": "1",
+              "VERIFY_GOAL_DONE": null,
+              "VISUAL_HISTORY_MODE": null
+            }
+          },
+          "macro": {
+            "blocked": 0.2333333333333333,
+            "blocked_moves": 0.8166666666666667,
+            "closest_m": 3.510528550731639,
+            "dit": 11.466666666666667,
+            "done": 0.6166666666666668,
+            "elapsed_s": 10.138551152233415,
+            "empty_path": 0.0,
+            "false_stop": 0.18333333333333332,
+            "forward_moves": 32.016666666666666,
+            "initial_m": 8.823821838696798,
+            "invalid_plan": 0.0,
+            "look_down": 11.466666666666667,
+            "look_limit": 0.0,
+            "missed_stop": 0.13333333333333333,
+            "model_plans": 0.0,
+            "moves": 68.51666666666665,
+            "ndtw": 0.6930625605039029,
+            "ne_m": 4.494286734859149,
+            "off_mesh": 0.0,
+            "oracle_success": 0.5666666666666667,
+            "outline_calls": 0.0,
+            "path_m": 7.914896077726101,
+            "plans": 0.0,
+            "progress_m": 4.329535103837649,
+            "repeated_plan": 0.0,
+            "replans": 0.0,
+            "s2": 30.85,
+            "sdtw": 0.39926254681593365,
+            "spl": 0.4178014532128704,
+            "step_limit": 0.0,
+            "strict_1m": 0.25,
+            "subtask_timeout": 0.0,
+            "success": 0.4333333333333333,
+            "timeout": 0.15
+          },
+          "pairs": {},
+          "policy": "direct",
+          "statuses": {
+            "blocked": 14,
+            "done": 37,
+            "timeout": 9
+          },
+          "successes": 26
+        },
+        "direct": {
+          "config": {
+            "adapter": "ee950d962deb28adf599eb8979edb678a33de0677df3e619f642811a4fc31d76",
+            "budget": 120,
+            "dataset": "r2r",
+            "down_limit": 3,
+            "keep_near": false,
+            "manifest": "d173d8028537f30ab652dc5d24ead737e2b6010b6a4599f974351685710d18e8",
+            "protocol": 1,
+            "seed": 42,
+            "switches": {
+              "ATTN_IMPLEMENTATION": "sdpa",
+              "MEMORY_GAIN": null,
+              "MEMORY_ISOLATE": null,
+              "PREPROCESS_CACHE": "1",
+              "QUERY_ORDER": "prefill",
+              "S1_CUDA_GRAPH": "1",
+              "S1_EULER_STEPS": "4",
+              "S1_FAST_PATH": "1",
+              "S1_NOISE": "shared",
+              "S1_RGB_GRAPH": "1",
+              "VECTORIZED_VISION": "1",
+              "VERIFY_GOAL_DONE": null,
+              "VISUAL_HISTORY_MODE": null
+            }
+          },
+          "macro": {
+            "blocked": 0.09999999999999999,
+            "blocked_moves": 0.31666666666666665,
+            "closest_m": 5.7527939156939585,
+            "dit": 6.566666666666667,
+            "done": 0.25,
+            "elapsed_s": 6.683092617066845,
+            "empty_path": 0.0,
+            "false_stop": 0.08333333333333333,
+            "forward_moves": 18.150000000000002,
+            "initial_m": 8.823821838696798,
+            "invalid_plan": 0.4666666666666666,
+            "look_down": 6.15,
+            "look_limit": 0.0,
+            "missed_stop": 0.06666666666666667,
+            "model_plans": 0.0,
+            "moves": 52.283333333333324,
+            "ndtw": 0.5281631974373813,
+            "ne_m": 6.008628310263156,
+            "off_mesh": 0.0,
+            "oracle_success": 0.2333333333333333,
+            "outline_calls": 0.0,
+            "path_m": 4.4932033979268375,
+            "plans": 0.0,
+            "progress_m": 2.8151935284336407,
+            "repeated_plan": 0.0,
+            "replans": 0.0,
+            "s2": 20.566666666666666,
+            "sdtw": 0.1433662485130075,
+            "spl": 0.146339786893056,
+            "step_limit": 0.0,
+            "strict_1m": 0.06666666666666667,
+            "subtask_timeout": 0.0,
+            "success": 0.16666666666666666,
+            "timeout": 0.18333333333333335
+          },
+          "pairs": {},
+          "policy": "direct",
+          "statuses": {
+            "blocked": 6,
+            "done": 15,
+            "invalid_plan": 28,
+            "timeout": 11
+          },
+          "successes": 10
+        }
+      },
+      "uid_sha256": "dee83a6387faf03f7121596ffa023c0462e9b7c624f902d4a7727d5c664175c1"
+    },
+    "ce_extra_order_long": {
+      "bootstrap": {
+        "draws": 10000,
+        "seed": 42,
+        "unit": "scene"
+      },
+      "episodes": 19,
+      "min_start_m": 10.0,
+      "paired": {
+        "answer": {
+          "gained": 5,
+          "lost": 2,
+          "ndtw": {
+            "ci95": [
+              -0.011599674817976493,
+              0.08705654685572754
+            ],
+            "delta": 0.03687906403038801
+          },
+          "ne_m": {
+            "ci95": [
+              -1.0588252245315484,
+              0.5938656210899352
+            ],
+            "delta": -0.21732446040425987
+          },
+          "oracle_success": {
+            "ci95": [
+              0.0,
+              0.24285714285714285
+            ],
+            "delta": 0.09999999999999999
+          },
+          "s2": {
+            "ci95": [
+              -4.359523809523809,
+              4.307142857142856
+            ],
+            "delta": 0.4499999999999998
+          },
+          "sdtw": {
+            "ci95": [
+              -0.09186647965620333,
+              0.2519712922705813
+            ],
+            "delta": 0.07915474369667007
+          },
+          "spl": {
+            "ci95": [
+              -0.09009089849445893,
+              0.237487641104569
+            ],
+            "delta": 0.07152269961958678
+          },
+          "strict_1m": {
+            "ci95": [
+              0.0,
+              0.14285714285714285
+            ],
+            "delta": 0.0642857142857143
+          },
+          "success": {
+            "ci95": [
+              -0.09523809523809525,
+              0.2714285714285714
+            ],
+            "delta": 0.08095238095238096
+          }
+        }
+      },
+      "reference": "direct",
+      "reference_paths": {
+        "distance": "euclidean_3d",
+        "episodes": 1839,
+        "ground_truth": "46a2e02c4a5e3b9d3d3c936009cbe1a4e9ea8f34156589f1e69ff1ff7080c044",
+        "manifest": "d173d8028537f30ab652dc5d24ead737e2b6010b6a4599f974351685710d18e8",
+        "matching": "exact_dtw_no_repeated_agent_locations",
+        "preprocessed": "1767a407e2c8a011fbb7abece76cd64c5b39ff9fa0e9e340ebdce5a490d167c3",
+        "split": "val_unseen"
+      },
+      "scene_sizes": {
+        "2azQ1b91cZZ": 2,
+        "8194nk5LbLH": 1,
+        "EU6Fwq7SyZv": 3,
+        "QUCTc6BB5sX": 5,
+        "Z6MFQCViBuw": 4,
+        "x8F5xyUWy9e": 1,
+        "zsNo4HB9uLZ": 3
+      },
+      "scenes": 7,
+      "scores": {
+        "answer": {
+          "config": {
+            "adapter": "ee950d962deb28adf599eb8979edb678a33de0677df3e619f642811a4fc31d76",
+            "budget": 120,
+            "dataset": "r2r",
+            "down_limit": 3,
+            "keep_near": false,
+            "manifest": "d173d8028537f30ab652dc5d24ead737e2b6010b6a4599f974351685710d18e8",
+            "protocol": 1,
+            "seed": 42,
+            "switches": {
+              "ATTN_IMPLEMENTATION": "sdpa",
+              "MEMORY_GAIN": null,
+              "MEMORY_ISOLATE": null,
+              "PREPROCESS_CACHE": "1",
+              "QUERY_ORDER": "answer_first",
+              "S1_CUDA_GRAPH": "1",
+              "S1_EULER_STEPS": "4",
+              "S1_FAST_PATH": "1",
+              "S1_NOISE": "shared",
+              "S1_RGB_GRAPH": "1",
+              "VECTORIZED_VISION": "1",
+              "VERIFY_GOAL_DONE": null,
+              "VISUAL_HISTORY_MODE": null
+            }
+          },
+          "macro": {
+            "blocked": 0.17142857142857143,
+            "blocked_moves": 0.5142857142857143,
+            "closest_m": 4.563409079646781,
+            "dit": 13.323809523809524,
+            "done": 0.7047619047619048,
+            "elapsed_s": 10.570461267290947,
+            "empty_path": 0.0,
+            "false_stop": 0.3261904761904762,
+            "forward_moves": 39.31190476190476,
+            "initial_m": 11.702279531388056,
+            "invalid_plan": 0.0,
+            "look_down": 13.323809523809524,
+            "look_limit": 0.0,
+            "missed_stop": 0.09523809523809523,
+            "model_plans": 0.0,
+            "moves": 66.83095238095238,
+            "ndtw": 0.6657375982201623,
+            "ne_m": 5.362651182072503,
+            "off_mesh": 0.0,
+            "oracle_success": 0.4738095238095238,
+            "outline_calls": 0.0,
+            "path_m": 9.76718430750793,
+            "plans": 0.0,
+            "progress_m": 6.339628349315552,
+            "repeated_plan": 0.0,
+            "replans": 0.0,
+            "s2": 31.83095238095238,
+            "sdtw": 0.3432621648464228,
+            "spl": 0.3594148204359902,
+            "step_limit": 0.0,
+            "strict_1m": 0.23095238095238096,
+            "subtask_timeout": 0.0,
+            "success": 0.37857142857142856,
+            "timeout": 0.12380952380952381
+          },
+          "pairs": {},
+          "policy": "direct",
+          "statuses": {
+            "blocked": 2,
+            "done": 14,
+            "timeout": 3
+          },
+          "successes": 9
+        },
+        "direct": {
+          "config": {
+            "adapter": "ee950d962deb28adf599eb8979edb678a33de0677df3e619f642811a4fc31d76",
+            "budget": 120,
+            "dataset": "r2r",
+            "down_limit": 3,
+            "keep_near": false,
+            "manifest": "d173d8028537f30ab652dc5d24ead737e2b6010b6a4599f974351685710d18e8",
+            "protocol": 1,
+            "seed": 42,
+            "switches": {
+              "ATTN_IMPLEMENTATION": "sdpa",
+              "MEMORY_GAIN": null,
+              "MEMORY_ISOLATE": null,
+              "PREPROCESS_CACHE": "1",
+              "QUERY_ORDER": "prefill",
+              "S1_CUDA_GRAPH": "1",
+              "S1_EULER_STEPS": "4",
+              "S1_FAST_PATH": "1",
+              "S1_NOISE": "shared",
+              "S1_RGB_GRAPH": "1",
+              "VECTORIZED_VISION": "1",
+              "VERIFY_GOAL_DONE": null,
+              "VISUAL_HISTORY_MODE": null
+            }
+          },
+          "macro": {
+            "blocked": 0.028571428571428574,
+            "blocked_moves": 0.2285714285714286,
+            "closest_m": 5.364841736214501,
+            "dit": 12.102380952380953,
+            "done": 0.5476190476190476,
+            "elapsed_s": 10.195586095149165,
+            "empty_path": 0.0,
+            "false_stop": 0.25,
+            "forward_moves": 34.65238095238096,
+            "initial_m": 11.702279531388056,
+            "invalid_plan": 0.21904761904761902,
+            "look_down": 11.447619047619048,
+            "look_limit": 0.0,
+            "missed_stop": 0.07619047619047618,
+            "model_plans": 0.0,
+            "moves": 73.31190476190477,
+            "ndtw": 0.6288585341897743,
+            "ne_m": 5.579975642476763,
+            "off_mesh": 0.0,
+            "oracle_success": 0.37380952380952376,
+            "outline_calls": 0.0,
+            "path_m": 8.651931686012988,
+            "plans": 0.0,
+            "progress_m": 6.122303888911293,
+            "repeated_plan": 0.0,
+            "replans": 0.0,
+            "s2": 31.38095238095238,
+            "sdtw": 0.2641074211497528,
+            "spl": 0.28789212081640336,
+            "step_limit": 0.0,
+            "strict_1m": 0.16666666666666666,
+            "subtask_timeout": 0.0,
+            "success": 0.29761904761904756,
+            "timeout": 0.20476190476190473
+          },
+          "pairs": {},
+          "policy": "direct",
+          "statuses": {
+            "blocked": 1,
+            "done": 10,
+            "invalid_plan": 3,
+            "timeout": 5
+          },
+          "successes": 6
+        }
+      },
+      "uid_sha256": "8dc46bab2b81f6355c99b659594aa58b6c837cd5d41d457117c93c199fa75483"
+    },
+    "ce_extra_order_lora": {
+      "bootstrap": {
+        "draws": 10000,
+        "seed": 42,
+        "unit": "scene"
+      },
+      "episodes": 60,
+      "min_start_m": 0.0,
+      "paired": {
+        "answer_lora": {
+          "gained": 16,
+          "lost": 3,
+          "ndtw": {
+            "ci95": [
+              0.06570744121170394,
+              0.1231446496798633
+            ],
+            "delta": 0.0924486076229993
+          },
+          "ne_m": {
+            "ci95": [
+              -1.7554201788951953,
+              -0.2275252555807432
+            ],
+            "delta": -0.959869832297166
+          },
+          "oracle_success": {
+            "ci95": [
+              0.11666666666666667,
+              0.33333333333333337
+            ],
+            "delta": 0.2166666666666667
+          },
+          "s2": {
+            "ci95": [
+              2.516666666666666,
+              7.116666666666667
+            ],
+            "delta": 4.7
+          },
+          "sdtw": {
+            "ci95": [
+              0.10895591344161648,
+              0.26288723639689676
+            ],
+            "delta": 0.1861046959187813
+          },
+          "spl": {
+            "ci95": [
+              0.12101498538965577,
+              0.297342937291504
+            ],
+            "delta": 0.20590295567175168
+          },
+          "strict_1m": {
+            "ci95": [
+              0.03333333333333333,
+              0.13333333333333333
+            ],
+            "delta": 0.08333333333333333
+          },
+          "success": {
+            "ci95": [
+              0.1333333333333333,
+              0.31666666666666665
+            ],
+            "delta": 0.21666666666666665
+          }
+        }
+      },
+      "reference": "lora",
+      "reference_paths": {
+        "distance": "euclidean_3d",
+        "episodes": 1839,
+        "ground_truth": "46a2e02c4a5e3b9d3d3c936009cbe1a4e9ea8f34156589f1e69ff1ff7080c044",
+        "manifest": "d173d8028537f30ab652dc5d24ead737e2b6010b6a4599f974351685710d18e8",
+        "matching": "exact_dtw_no_repeated_agent_locations",
+        "preprocessed": "1767a407e2c8a011fbb7abece76cd64c5b39ff9fa0e9e340ebdce5a490d167c3",
+        "split": "val_unseen"
+      },
+      "scene_sizes": {
+        "2azQ1b91cZZ": 6,
+        "8194nk5LbLH": 6,
+        "EU6Fwq7SyZv": 6,
+        "QUCTc6BB5sX": 6,
+        "TbHJrupSAjP": 6,
+        "X7HyMhZNoso": 6,
+        "Z6MFQCViBuw": 6,
+        "oLBMNvg9in8": 6,
+        "x8F5xyUWy9e": 6,
+        "zsNo4HB9uLZ": 6
+      },
+      "scenes": 10,
+      "scores": {
+        "answer_lora": {
+          "config": {
+            "adapter": "ee950d962deb28adf599eb8979edb678a33de0677df3e619f642811a4fc31d76",
+            "budget": 120,
+            "dataset": "r2r",
+            "down_limit": 3,
+            "keep_near": false,
+            "manifest": "d173d8028537f30ab652dc5d24ead737e2b6010b6a4599f974351685710d18e8",
+            "protocol": 1,
+            "seed": 42,
+            "switches": {
+              "ATTN_IMPLEMENTATION": "sdpa",
+              "MEMORY_GAIN": null,
+              "MEMORY_ISOLATE": null,
+              "PREPROCESS_CACHE": "1",
+              "QUERY_ORDER": "answer_first",
+              "S1_CUDA_GRAPH": "1",
+              "S1_EULER_STEPS": "4",
+              "S1_FAST_PATH": "1",
+              "S1_NOISE": "shared",
+              "S1_RGB_GRAPH": "1",
+              "VECTORIZED_VISION": "1",
+              "VERIFY_GOAL_DONE": null,
+              "VISUAL_HISTORY_MODE": null
+            }
+          },
+          "macro": {
+            "blocked": 0.15,
+            "blocked_moves": 0.45,
+            "closest_m": 4.438675492753585,
+            "dit": 9.933333333333334,
+            "done": 0.8333333333333333,
+            "elapsed_s": 8.681066942617083,
+            "empty_path": 0.0,
+            "false_stop": 0.4833333333333333,
+            "forward_moves": 27.866666666666664,
+            "initial_m": 8.823821838696798,
+            "invalid_plan": 0.0,
+            "look_down": 9.933333333333334,
+            "look_limit": 0.0,
+            "missed_stop": 0.09999999999999999,
+            "model_plans": 3.2,
+            "moves": 53.75,
+            "ndtw": 0.6225403883659254,
+            "ne_m": 5.680313936372598,
+            "off_mesh": 0.0,
+            "oracle_success": 0.45,
+            "outline_calls": 0.0,
+            "path_m": 6.937133549932364,
+            "plans": 3.2,
+            "progress_m": 3.1435079023242,
+            "repeated_plan": 0.0,
+            "replans": 2.2,
+            "s2": 25.98333333333333,
+            "sdtw": 0.3078293448439635,
+            "spl": 0.3365024574305516,
+            "step_limit": 0.0,
+            "strict_1m": 0.08333333333333333,
+            "subtask_timeout": 1.1333333333333333,
+            "success": 0.35,
+            "timeout": 0.016666666666666666
+          },
+          "pairs": {},
+          "policy": "lora",
+          "statuses": {
+            "blocked": 9,
+            "done": 50,
+            "timeout": 1
+          },
+          "successes": 21
+        },
+        "lora": {
+          "config": {
+            "adapter": "ee950d962deb28adf599eb8979edb678a33de0677df3e619f642811a4fc31d76",
+            "budget": 120,
+            "dataset": "r2r",
+            "down_limit": 3,
+            "keep_near": false,
+            "manifest": "d173d8028537f30ab652dc5d24ead737e2b6010b6a4599f974351685710d18e8",
+            "protocol": 1,
+            "seed": 42,
+            "switches": {
+              "ATTN_IMPLEMENTATION": "sdpa",
+              "MEMORY_GAIN": null,
+              "MEMORY_ISOLATE": null,
+              "PREPROCESS_CACHE": "1",
+              "QUERY_ORDER": "prefill",
+              "S1_CUDA_GRAPH": "1",
+              "S1_EULER_STEPS": "4",
+              "S1_FAST_PATH": "1",
+              "S1_NOISE": "shared",
+              "S1_RGB_GRAPH": "1",
+              "VECTORIZED_VISION": "1",
+              "VERIFY_GOAL_DONE": null,
+              "VISUAL_HISTORY_MODE": null
+            }
+          },
+          "macro": {
+            "blocked": 0.08333333333333333,
+            "blocked_moves": 0.33333333333333337,
+            "closest_m": 5.949746149405838,
+            "dit": 6.783333333333333,
+            "done": 0.6,
+            "elapsed_s": 7.169173219183479,
+            "empty_path": 0.0,
+            "false_stop": 0.4666666666666667,
+            "forward_moves": 18.8,
+            "initial_m": 8.823821838696798,
+            "invalid_plan": 0.2833333333333333,
+            "look_down": 6.233333333333333,
+            "look_limit": 0.0,
+            "missed_stop": 0.09999999999999999,
+            "model_plans": 2.683333333333333,
+            "moves": 54.033333333333324,
+            "ndtw": 0.5300917807429262,
+            "ne_m": 6.640183768669765,
+            "off_mesh": 0.0,
+            "oracle_success": 0.23333333333333334,
+            "outline_calls": 0.0,
+            "path_m": 4.671147701878017,
+            "plans": 2.683333333333333,
+            "progress_m": 2.1836380700270337,
+            "repeated_plan": 0.0,
+            "replans": 1.6833333333333336,
+            "s2": 21.28333333333333,
+            "sdtw": 0.12172464892518223,
+            "spl": 0.13059950175879992,
+            "step_limit": 0.0,
+            "strict_1m": 0.0,
+            "subtask_timeout": 1.3333333333333335,
+            "success": 0.13333333333333333,
+            "timeout": 0.03333333333333333
+          },
+          "pairs": {},
+          "policy": "lora",
+          "statuses": {
+            "blocked": 5,
+            "done": 36,
+            "invalid_plan": 17,
+            "timeout": 2
+          },
+          "successes": 8
+        }
+      },
+      "uid_sha256": "dee83a6387faf03f7121596ffa023c0462e9b7c624f902d4a7727d5c664175c1"
+    },
+    "ce_extra_order_lora_long": {
+      "bootstrap": {
+        "draws": 10000,
+        "seed": 42,
+        "unit": "scene"
+      },
+      "episodes": 19,
+      "min_start_m": 10.0,
+      "paired": {
+        "answer_lora": {
+          "gained": 6,
+          "lost": 0,
+          "ndtw": {
+            "ci95": [
+              -0.04681498843630249,
+              0.18609716816677274
+            ],
+            "delta": 0.07101742150251929
+          },
+          "ne_m": {
+            "ci95": [
+              -3.0872252881526947,
+              1.9200610646179743
+            ],
+            "delta": -0.7878191740739914
+          },
+          "oracle_success": {
+            "ci95": [
+              -0.39999999999999997,
+              0.4285714285714285
+            ],
+            "delta": 0.04047619047619049
+          },
+          "s2": {
+            "ci95": [
+              0.7714285714285712,
+              13.857142857142858
+            ],
+            "delta": 6.064285714285715
+          },
+          "sdtw": {
+            "ci95": [
+              0.0632626853294209,
+              0.39935074406132365
+            ],
+            "delta": 0.2215345550451653
+          },
+          "spl": {
+            "ci95": [
+              0.0642857142857143,
+              0.4401774701785276
+            ],
+            "delta": 0.24275756942458857
+          },
+          "strict_1m": {
+            "ci95": [
+              0.028571428571428574,
+              0.23809523809523808
+            ],
+            "delta": 0.12380952380952381
+          },
+          "success": {
+            "ci95": [
+              0.0642857142857143,
+              0.4738095238095238
+            ],
+            "delta": 0.2547619047619048
+          }
+        }
+      },
+      "reference": "lora",
+      "reference_paths": {
+        "distance": "euclidean_3d",
+        "episodes": 1839,
+        "ground_truth": "46a2e02c4a5e3b9d3d3c936009cbe1a4e9ea8f34156589f1e69ff1ff7080c044",
+        "manifest": "d173d8028537f30ab652dc5d24ead737e2b6010b6a4599f974351685710d18e8",
+        "matching": "exact_dtw_no_repeated_agent_locations",
+        "preprocessed": "1767a407e2c8a011fbb7abece76cd64c5b39ff9fa0e9e340ebdce5a490d167c3",
+        "split": "val_unseen"
+      },
+      "scene_sizes": {
+        "2azQ1b91cZZ": 2,
+        "8194nk5LbLH": 1,
+        "EU6Fwq7SyZv": 3,
+        "QUCTc6BB5sX": 5,
+        "Z6MFQCViBuw": 4,
+        "x8F5xyUWy9e": 1,
+        "zsNo4HB9uLZ": 3
+      },
+      "scenes": 7,
+      "scores": {
+        "answer_lora": {
+          "config": {
+            "adapter": "ee950d962deb28adf599eb8979edb678a33de0677df3e619f642811a4fc31d76",
+            "budget": 120,
+            "dataset": "r2r",
+            "down_limit": 3,
+            "keep_near": false,
+            "manifest": "d173d8028537f30ab652dc5d24ead737e2b6010b6a4599f974351685710d18e8",
+            "protocol": 1,
+            "seed": 42,
+            "switches": {
+              "ATTN_IMPLEMENTATION": "sdpa",
+              "MEMORY_GAIN": null,
+              "MEMORY_ISOLATE": null,
+              "PREPROCESS_CACHE": "1",
+              "QUERY_ORDER": "answer_first",
+              "S1_CUDA_GRAPH": "1",
+              "S1_EULER_STEPS": "4",
+              "S1_FAST_PATH": "1",
+              "S1_NOISE": "shared",
+              "S1_RGB_GRAPH": "1",
+              "VECTORIZED_VISION": "1",
+              "VERIFY_GOAL_DONE": null,
+              "VISUAL_HISTORY_MODE": null
+            }
+          },
+          "macro": {
+            "blocked": 0.11904761904761904,
+            "blocked_moves": 0.35714285714285715,
+            "closest_m": 5.412010129292805,
+            "dit": 12.788095238095238,
+            "done": 0.8095238095238094,
+            "elapsed_s": 10.7870542311735,
+            "empty_path": 0.0,
+            "false_stop": 0.4714285714285714,
+            "forward_moves": 37.55238095238095,
+            "initial_m": 11.702279531388056,
+            "invalid_plan": 0.0,
+            "look_down": 12.788095238095238,
+            "look_limit": 0.0,
+            "missed_stop": 0.03571428571428571,
+            "model_plans": 3.4476190476190474,
+            "moves": 66.66190476190476,
+            "ndtw": 0.6066417222753463,
+            "ne_m": 6.713927526984896,
+            "off_mesh": 0.0,
+            "oracle_success": 0.3738095238095238,
+            "outline_calls": 0.0,
+            "path_m": 9.342988074980605,
+            "plans": 3.4476190476190474,
+            "progress_m": 4.98835200440316,
+            "repeated_plan": 0.0,
+            "replans": 2.4476190476190474,
+            "s2": 31.883333333333333,
+            "sdtw": 0.2996452846305719,
+            "spl": 0.3260909027579219,
+            "step_limit": 0.0,
+            "strict_1m": 0.12380952380952381,
+            "subtask_timeout": 1.3333333333333335,
+            "success": 0.3380952380952381,
+            "timeout": 0.07142857142857142
+          },
+          "pairs": {},
+          "policy": "lora",
+          "statuses": {
+            "blocked": 2,
+            "done": 16,
+            "timeout": 1
+          },
+          "successes": 8
+        },
+        "lora": {
+          "config": {
+            "adapter": "ee950d962deb28adf599eb8979edb678a33de0677df3e619f642811a4fc31d76",
+            "budget": 120,
+            "dataset": "r2r",
+            "down_limit": 3,
+            "keep_near": false,
+            "manifest": "d173d8028537f30ab652dc5d24ead737e2b6010b6a4599f974351685710d18e8",
+            "protocol": 1,
+            "seed": 42,
+            "switches": {
+              "ATTN_IMPLEMENTATION": "sdpa",
+              "MEMORY_GAIN": null,
+              "MEMORY_ISOLATE": null,
+              "PREPROCESS_CACHE": "1",
+              "QUERY_ORDER": "prefill",
+              "S1_CUDA_GRAPH": "1",
+              "S1_EULER_STEPS": "4",
+              "S1_FAST_PATH": "1",
+              "S1_NOISE": "shared",
+              "S1_RGB_GRAPH": "1",
+              "VECTORIZED_VISION": "1",
+              "VERIFY_GOAL_DONE": null,
+              "VISUAL_HISTORY_MODE": null
+            }
+          },
+          "macro": {
+            "blocked": 0.07142857142857142,
+            "blocked_moves": 0.35714285714285715,
+            "closest_m": 6.7399489207459355,
+            "dit": 9.997619047619049,
+            "done": 0.4119047619047619,
+            "elapsed_s": 8.527231493009666,
+            "empty_path": 0.0,
+            "false_stop": 0.32857142857142857,
+            "forward_moves": 29.076190476190476,
+            "initial_m": 11.702279531388056,
+            "invalid_plan": 0.3976190476190476,
+            "look_down": 9.16904761904762,
+            "look_limit": 0.0,
+            "missed_stop": 0.25,
+            "model_plans": 2.835714285714286,
+            "moves": 60.240476190476194,
+            "ndtw": 0.5356243007728271,
+            "ne_m": 7.501746701058889,
+            "off_mesh": 0.0,
+            "oracle_success": 0.33333333333333337,
+            "outline_calls": 0.0,
+            "path_m": 7.224252169259024,
+            "plans": 2.835714285714286,
+            "progress_m": 4.200532830329168,
+            "repeated_plan": 0.0,
+            "replans": 1.8357142857142856,
+            "s2": 25.819047619047616,
+            "sdtw": 0.07811072958540657,
+            "spl": 0.08333333333333333,
+            "step_limit": 0.0,
+            "strict_1m": 0.0,
+            "subtask_timeout": 1.3261904761904761,
+            "success": 0.08333333333333333,
+            "timeout": 0.11904761904761904
+          },
+          "pairs": {},
+          "policy": "lora",
+          "statuses": {
+            "blocked": 1,
+            "done": 11,
+            "invalid_plan": 5,
+            "timeout": 2
           },
           "successes": 2
         }
@@ -16598,6 +18402,278 @@
         }
       }
     },
+    "ce_extra_answer": {
+      "direct": {
+        "answers": {
+          "arrow": 438,
+          "pixel": 688,
+          "stop": 37
+        },
+        "different_first": 0,
+        "differing_sequences": 0,
+        "episodes_with_24_turn_run": 11,
+        "handoffs": {
+          "adjacent": 543,
+          "plans": 688,
+          "points": 9,
+          "prefixes": {
+            "25cm": {
+              "mean_m": 0.02109963061342154,
+              "n": 153,
+              "routes": 54
+            },
+            "50cm": {
+              "mean_m": 0.013304738591551174,
+              "n": 25,
+              "routes": 19
+            }
+          }
+        },
+        "median_first_difference": null,
+        "second_blocks": 0,
+        "starts": {
+          "arrow": 438,
+          "down": 688,
+          "stop": 37
+        },
+        "successful_terminal": {
+          "navigation_stop": 26
+        },
+        "terminal": {
+          "navigation_stop": 37,
+          "repeated_collision": 14,
+          "timeout": 9
+        }
+      },
+      "lora": {
+        "answers": {
+          "arrow": 303,
+          "pixel": 596,
+          "stop": 64
+        },
+        "different_first": 5,
+        "differing_sequences": 60,
+        "episodes_with_24_turn_run": 5,
+        "handoffs": {
+          "adjacent": 431,
+          "plans": 596,
+          "points": 9,
+          "prefixes": {
+            "25cm": {
+              "mean_m": 0.018746004057801538,
+              "n": 121,
+              "routes": 43
+            },
+            "50cm": {
+              "mean_m": 0.021579714218531394,
+              "n": 18,
+              "routes": 14
+            }
+          }
+        },
+        "median_first_difference": 11.0,
+        "second_blocks": 0,
+        "starts": {
+          "arrow": 303,
+          "down": 596,
+          "stop": 64
+        },
+        "successful_terminal": {
+          "done_after_local_stop": 12,
+          "done_after_timeout": 9
+        },
+        "terminal": {
+          "done_after_local_stop": 25,
+          "done_after_timeout": 25,
+          "repeated_collision": 9,
+          "timeout": 1
+        }
+      }
+    },
+    "ce_extra_order": {
+      "answer": {
+        "answers": {
+          "arrow": 438,
+          "pixel": 688,
+          "stop": 37
+        },
+        "different_first": 15,
+        "differing_sequences": 60,
+        "episodes_with_24_turn_run": 11,
+        "handoffs": {
+          "adjacent": 543,
+          "plans": 688,
+          "points": 9,
+          "prefixes": {
+            "25cm": {
+              "mean_m": 0.02109963061342154,
+              "n": 153,
+              "routes": 54
+            },
+            "50cm": {
+              "mean_m": 0.013304738591551174,
+              "n": 25,
+              "routes": 19
+            }
+          }
+        },
+        "median_first_difference": 7.0,
+        "second_blocks": 0,
+        "starts": {
+          "arrow": 438,
+          "down": 688,
+          "stop": 37
+        },
+        "successful_terminal": {
+          "navigation_stop": 26
+        },
+        "terminal": {
+          "navigation_stop": 37,
+          "repeated_collision": 14,
+          "timeout": 9
+        }
+      },
+      "direct": {
+        "answers": {
+          "arrow": 428,
+          "other": 28,
+          "pixel": 394,
+          "stop": 15
+        },
+        "different_first": 0,
+        "differing_sequences": 0,
+        "episodes_with_24_turn_run": 14,
+        "handoffs": {
+          "adjacent": 305,
+          "plans": 394,
+          "points": 9,
+          "prefixes": {
+            "25cm": {
+              "mean_m": 0.020648337891760907,
+              "n": 87,
+              "routes": 33
+            },
+            "50cm": {
+              "mean_m": 0.03421553771326117,
+              "n": 16,
+              "routes": 12
+            }
+          }
+        },
+        "median_first_difference": null,
+        "second_blocks": 0,
+        "starts": {
+          "arrow": 423,
+          "down": 368,
+          "other": 28,
+          "pixel": 31,
+          "stop": 15
+        },
+        "successful_terminal": {
+          "navigation_stop": 10
+        },
+        "terminal": {
+          "navigation_format": 28,
+          "navigation_stop": 15,
+          "repeated_collision": 6,
+          "timeout": 11
+        }
+      }
+    },
+    "ce_extra_order_lora": {
+      "answer_lora": {
+        "answers": {
+          "arrow": 303,
+          "pixel": 596,
+          "stop": 64
+        },
+        "different_first": 13,
+        "differing_sequences": 59,
+        "episodes_with_24_turn_run": 5,
+        "handoffs": {
+          "adjacent": 431,
+          "plans": 596,
+          "points": 9,
+          "prefixes": {
+            "25cm": {
+              "mean_m": 0.018746004057801538,
+              "n": 121,
+              "routes": 43
+            },
+            "50cm": {
+              "mean_m": 0.021579714218531394,
+              "n": 18,
+              "routes": 14
+            }
+          }
+        },
+        "median_first_difference": 7.0,
+        "second_blocks": 0,
+        "starts": {
+          "arrow": 303,
+          "down": 596,
+          "stop": 64
+        },
+        "successful_terminal": {
+          "done_after_local_stop": 12,
+          "done_after_timeout": 9
+        },
+        "terminal": {
+          "done_after_local_stop": 25,
+          "done_after_timeout": 25,
+          "repeated_collision": 9,
+          "timeout": 1
+        }
+      },
+      "lora": {
+        "answers": {
+          "arrow": 458,
+          "other": 17,
+          "pixel": 407,
+          "stop": 21
+        },
+        "different_first": 0,
+        "differing_sequences": 0,
+        "episodes_with_24_turn_run": 15,
+        "handoffs": {
+          "adjacent": 269,
+          "plans": 407,
+          "points": 9,
+          "prefixes": {
+            "25cm": {
+              "mean_m": 0.028375824061300483,
+              "n": 60,
+              "routes": 33
+            },
+            "50cm": {
+              "mean_m": 0.10129677838532496,
+              "n": 8,
+              "routes": 7
+            }
+          }
+        },
+        "median_first_difference": null,
+        "second_blocks": 0,
+        "starts": {
+          "arrow": 454,
+          "down": 373,
+          "other": 17,
+          "pixel": 39,
+          "stop": 20
+        },
+        "successful_terminal": {
+          "done_after_local_stop": 4,
+          "done_after_timeout": 4
+        },
+        "terminal": {
+          "done_after_local_stop": 11,
+          "done_after_timeout": 25,
+          "navigation_format": 17,
+          "repeated_collision": 5,
+          "timeout": 2
+        }
+      }
+    },
     "ce_limited": {
       "direct": {
         "answers": {
@@ -18109,8 +20185,18 @@
     "round3/rescored/ce_answer_stops.json": "764bc40ef781e9a1ca72a4715d9dfc050370f87d94a42c7fe54f3fe2c68bb34f",
     "round3/rescored/ce_blind.json": "a3a7261ecc5114eecf21c69f098fc2416a5a0cd62a3c4895252e55f701051f75",
     "round3/rescored/ce_extra.json": "ddd20bb5a9ae37b7e6d95c8e3139bc90ec82f81bdc1c2fc7df8acc0e91ba12a0",
+    "round3/rescored/ce_extra_answer.json": "21df9c1053ef95c8fc62dd8d8d5561f0fd86ef919ea515aa54f7eacf0de5b85c",
+    "round3/rescored/ce_extra_answer_diagnostics.json": "6bcb2ab198713cc1f7c47fb203c6944505f8c1e7614c069aa0cef689fea3e9ab",
+    "round3/rescored/ce_extra_answer_long.json": "d63d99f48d4288cd232e82e6b0caaedd531b19d8f5bbe366c46ec1d6ca88d0c6",
+    "round3/rescored/ce_extra_answer_stops.json": "bf9845fd0f24e000730647329ca90719eff89d4958c00a45c6a8e6be9a467faf",
     "round3/rescored/ce_extra_diagnostics.json": "aea98dbe45c712080119ed5047ee2b19d5f28c162b74c6eaa35a886d3ed53a2a",
     "round3/rescored/ce_extra_long.json": "d8f00eb6fa87256efe30516ea2fa42755fb76ff1cea68e775902c28df73efe24",
+    "round3/rescored/ce_extra_order.json": "c86c4a1150d7600560cc05f08fb827b5bf16f4a9c5a03d6670a3341b6e9dd543",
+    "round3/rescored/ce_extra_order_diagnostics.json": "f8c17c7286f9d574bd94cadb34d07aaed2abda9c8c04f4f59bd5717918cf17be",
+    "round3/rescored/ce_extra_order_long.json": "34ed70d60dfcab3de5d56658d6f5dc3946288f21cdf6f8c7c28256cdff7c7986",
+    "round3/rescored/ce_extra_order_lora.json": "fe8a59306e51554f2b30c93a594b2ca9f83d8eaeb9cb324e888e41a70786e2be",
+    "round3/rescored/ce_extra_order_lora_diagnostics.json": "00c918706e5ffbd6a63117488fa689eeba12a6b70d848ef40dbc7c49ef77f793",
+    "round3/rescored/ce_extra_order_lora_long.json": "b6030cb8ca94235bf0b0016503c74a6d4c3c1aeaf75ae00307d8e76286514a14",
     "round3/rescored/ce_extra_stops.json": "97ed4a3a524e376374b389d1c5c7a355f37aeefd2424ea13bfd7d31c48ed7166",
     "round3/rescored/ce_limited.json": "1cbd3d5ddcd1b7c18124158a1060694a27c317960b32afb38c3b74152681e376",
     "round3/rescored/ce_limited_diagnostics.json": "4fcd58d358f6afc8c2baa92ed65f63c6acee94bbbdc31c358fb7e42b4763dd3c",
