@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>DualVLN · 子任务拆分复核</title>
+<style>
+*{box-sizing:border-box}
+:root{--bg:#f2f5f4;--ink:#182d35;--sub:#576f73;--line:#d2dfdf;--teal:#016965;--green:#e2f4ef;--amber:#92470c;--sand:#fcf0df}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 "Segoe UI","Microsoft YaHei",sans-serif}
+main{width:min(1280px,95%);margin:auto;padding:28px 0}
+h1,h2,p{margin:0}h1{font-size:clamp(23px,2.7vw,35px);letter-spacing:-.03em}h2{font-size:16px}
+header,nav,.row{display:flex;align-items:center;gap:10px;justify-content:space-between;flex-wrap:wrap}
+.mono{font:600 13px/1.6 "Cascadia Mono",Consolas,monospace;letter-spacing:.04em;color:var(--teal)}
+#id{overflow-wrap:anywhere}small,.hint{font-size:13px;color:var(--sub)}
+button,select,input{padding:8px 12px;font:inherit;background:#fff;border-radius:8px;color:var(--ink);border:1px solid #b4c8c8;max-width:100%;min-width:0}
+button,select{cursor:pointer}button:disabled{opacity:.4;cursor:auto}
+button:not(:disabled):hover{background:var(--green)}
+:focus-visible{outline:3px solid #76ccc8;outline-offset:2px}
+nav{justify-content:flex-start;margin-top:14px}#find{flex:1;min-width:195px}#route{flex:1;min-width:220px;font-family:Consolas,monospace}
+.box{padding:17px;background:white;border:1px solid var(--line);border-radius:14px;margin-top:14px}
+#instruction{padding-top:9px;font-size:clamp(17px,1.65vw,22px);line-height:1.5;max-width:1100px;color:#13272f}
+#methods{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:15px}
+.method{text-align:left;padding:11px 14px;border:1px solid var(--line);border-radius:10px}
+.method strong,.method small{display:block}.method strong{font-size:16px}
+.method[aria-pressed=true]{box-shadow:inset 0 0 0 1.5px var(--teal);border-color:var(--teal);background:#eaf6f3;color:var(--teal)}
+.content{display:grid;grid-template-columns:260px minmax(0,1fr);gap:16px}
+figure{margin:0;min-width:0}
+#shot{width:100%;display:block;aspect-ratio:1;object-fit:contain;border-radius:10px;background:#eff4f4}
+#frameNav{display:flex;flex-wrap:wrap;gap:5px;margin:10px 0}#frameNav button{padding:4px 9px;font-size:14px}
+#frameNav button[aria-pressed=true]{background:var(--teal);border-color:var(--teal);color:white}
+#steps{display:grid;gap:6px;margin:10px 0 12px}
+.pair{display:grid;grid-template-columns:33px 1fr 1fr;gap:8px;text-align:left;width:100%;align-items:start;line-height:1.5;padding:10px;border:1px solid transparent;background:#f4f7f7;border-radius:9px}
+.pair[aria-pressed=true]{border-color:#50a8a0;box-shadow:inset 3px 0 0 var(--teal)}
+.pair.heading{border:0;background:white;color:var(--sub);padding:4px 10px;font-size:13px}
+.pair>span{min-width:0;overflow-wrap:anywhere}.stepid{font:600 14px/1.7 Consolas,monospace;color:var(--sub)}
+.answer{padding:0 6px;border-left:3px solid #9baeb2}.answer.match{border-color:#2a9180}.answer.changed{border-color:#d07e35}
+#facts{font-size:14px}.badge{display:inline-block;background:var(--green);padding:4px 10px;border-radius:30px;color:var(--teal);font-weight:600}
+.badge.err{background:var(--sand);color:var(--amber)}
+footer{padding:14px 2px;color:var(--sub);font-size:13px}
+@media(max-width:790px){.content{grid-template-columns:minmax(0,1fr)}figure{display:grid;grid-template-columns:minmax(135px,42%) 1fr;gap:12px}#methods{grid-template-columns:1fr 1fr}.box{padding:12px}.pair{gap:5px;grid-template-columns:22px 1fr 1fr;font-size:14px;padding:7px}#route{flex-basis:100%}}
+@media(max-width:430px){main{padding-top:14px}.method{padding:8px 10px}.method strong{font-size:15px}#split,#type{flex:1}nav{gap:6px}#find{min-width:100%}#frameNav{margin-top:0}.pair.heading{padding:4px}}
+</style>
+</head>
+<body>
+<main>
+<header><div><div class="mono">DUALVLN  /  IROS VLN-PE</div><h1>子任务拆分复核</h1></div><div class="hint" id="count" aria-live="polite"></div></header>
+<div id="methods" aria-label="选择拆分方式"></div>
+<nav aria-label="筛选">
+<select id="split" aria-label="场景组"><option value="">两组留出</option><option value="g2">G2 · 首轮</option><option value="g3">G3 · 复核</option></select>
+<select id="type" aria-label="错误类型"><option value="">全部结果</option><option value="match">整条匹配</option><option value="error">存在差异</option><option value="early">提前结束</option><option value="direction">方向差异或遗漏</option><option value="invalid">无合法结束</option><option value="gray">灰图改变清单</option><option value="long">至少四个子任务</option></select>
+<input id="find" type="search" aria-label="搜索英文指令和编号" placeholder="搜索英文地标、动作或编号">
+<button id="clear">清除筛选</button>
+</nav>
+<nav aria-label="选择指令"><select id="route" aria-label="当前指令"></select>
+<button id="prev">上一条</button><button id="next">下一条</button><button id="diff">首个差异</button></nav>
+<p id="empty" hidden class="box">没有符合条件的指令。试试其他拆分方式或清除筛选。</p>
+<div id="case">
+<section class="box"><div class="row"><div class="mono" id="id"></div><span id="state" class="badge"></span></div>
+<p id="instruction" lang="en"></p></section>
+<section class="content box">
+<figure><img id="shot" alt="专家录像在当前决策时刻的画面"><figcaption><div id="frameNav"></div><p id="frameTitle" class="mono"></p><p class="hint" id="hint"></p></figcaption></figure>
+<div>
+<div class="row"><h2>逐段对照</h2><div id="facts"></div></div>
+<div class="pair heading"><span></span><span>参考子任务</span><span id="column"></span></div>
+<div id="steps"></div><p class="hint">绿线表示忽略大小写和标点后逐词一致，橙线表示内容有差异或缺失。点击行可查看该段起点的专家画面。</p>
+</div>
+</section>
+</div>
+<footer>顶部匹配数按指令直接计数。研究报告先在同一路线内平均，再对路线等权。这里的画面来自固定录像，模型没有控制下一帧。所有素材仅供本地复核。</footer>
+</main>
+<script>
+'use strict'
+const data=__VLN_CASES__
+const el=id=>document.getElementById(id)
+function add(tag,parent,value,cls=''){
+  const node=document.createElement(tag)
+  node.textContent=value
+  node.className=cls
+  parent.append(node)
+  return node
+}
+const labels={stepwise:'逐步 LoRA',rgb:'起点清单',gray:'起点换灰图',sentence:'按句拆分'}
+const details={
+  stepwise:'每次只读当前专家画面和此前的尝试。首个终止信号之后的预测已截断。',
+  rgb:'模型只在出发时读过起点图。后续画面仅供核对参考子句。',
+  gray:'模型只拿到一张灰色起点图。这里显示真实录像供比对。',
+  sentence:'只根据英文句末标点切分。该方法没有读取录像。'
+}
+let method='stepwise',visible=[],index=0,frame=0
+const buttons={}
+for(const [name,label] of Object.entries(labels)){
+ const b=add('button',el('methods'),'','method')
+ add('strong',b,label);add('small',b,'')
+ buttons[name]=b
+ b.onclick=()=>{method=name;filter(visible[index]?.id)}
+}
+function filter(prior){
+ const split=el('split').value,type=el('type').value,q=el('find').value.trim().toLowerCase()
+ const pool=data.rows.filter(r=>(!split||r.split===split)&&[r.id,r.instruction].join(' ').toLowerCase().includes(q))
+ for(const [key,b] of Object.entries(buttons)){
+  b.setAttribute('aria-pressed',String(key===method))
+  b.lastChild.textContent=pool.filter(r=>r.methods[key].exact).length+' / '+pool.length+' 条整条匹配'
+ }
+ visible=pool.filter(r=>{
+  const x=r.methods[method]
+  return !type||({match:x.exact,error:!x.exact,early:x.early,direction:x.direction.length>0,
+    invalid:x.end!=='DONE',gray:JSON.stringify(r.methods.gray.steps)!==JSON.stringify(r.methods.rgb.steps),
+    long:r.reference.length>=4})[type]
+ })
+ el('empty').hidden=visible.length>0
+ el('case').hidden=!visible.length
+ el('route').replaceChildren()
+ for(const [i,r] of visible.entries())add('option',el('route'),r.split.toUpperCase()+'  ·  '+r.id).value=i
+ el('route').disabled=!visible.length
+ select(Math.max(0,visible.findIndex(r=>r.id===prior)))
+}
+function select(i){
+ index=Math.min(i,visible.length-1)
+ const r=visible[index]
+ el('prev').disabled=index<=0;el('next').disabled=index>=visible.length-1
+ el('diff').disabled=!r||r.methods[method].exact
+ el('count').textContent=r?'第 '+(index+1)+' 条  /  筛选出 '+visible.length+' 条  /  共 '+data.rows.length+' 条':'未匹配到指令'
+ if(!r)return
+ const x=r.methods[method]
+ el('route').value=index
+ el('id').textContent=r.split.toUpperCase()+'  /  '+r.id
+ el('instruction').textContent=r.instruction
+ const reason={no_end:'未输出结束信号',invalid_plan:'格式错误',step_limit:'达到段数上限',repeated_plan:'重复指令',BLOCKED:'受阻'}
+ el('state').className=x.exact?'badge':'badge err'
+ el('state').textContent=reason[x.end]||(x.exact?'整条匹配':x.early?'提前结束':x.steps.length>r.reference.length?'额外子任务':'段数相同，措辞或边界不同')
+ el('facts').textContent='参考 '+r.reference.length+' 段   /   生成 '+x.steps.length+' 段   /   词 F1 '+(x.word_f1*100).toFixed(1)+'%'
+ el('column').textContent=labels[method]
+ el('steps').replaceChildren();el('frameNav').replaceChildren()
+ for(let j=0;j<Math.max(r.reference.length,x.steps.length);j++){
+  const b=add('button',el('steps'),'','pair')
+  add('span',b,String(j+1).padStart(2,'0'),'stepid')
+  add('span',b,r.reference[j]||'无对应段')
+  const answer=add('span',b,x.steps[j]||'未生成',x.matches[j]?'answer match':'answer changed')
+  if(x.direction.includes(j))add('small',answer,'  · 方向差异或遗漏')
+  b.onclick=()=>show(j)
+ }
+ r.frames.forEach((_,j)=>{
+  const button=add('button',el('frameNav'),j===r.reference.length?'终点':String(j+1))
+  button.onclick=()=>show(j)
+ })
+ el('hint').textContent=details[method]
+ show(0)
+}
+function show(j){
+ const r=visible[index];frame=Math.min(j,r.reference.length)
+ const name=r.frames[frame]
+ el('shot').src='data:image/jpeg;base64,'+data.images[name]
+ el('frameTitle').textContent=(frame===r.reference.length?'专家终点':'第 '+(frame+1)+' 段起点')+'  /  '+Number(name.split('/').pop().split('.')[0])+' 帧'
+ for(const [i,b] of [...el('frameNav').children].entries())b.setAttribute('aria-pressed',String(i===frame))
+ for(const [i,b] of [...el('steps').children].entries())b.setAttribute('aria-pressed',String(i===j&&i<r.reference.length))
+}
+el('diff').onclick=()=>{
+ const x=visible[index].methods[method],k=x.matches.indexOf(false)
+ show(k<0?x.matches.length:k)
+}
+el('prev').onclick=()=>select(index-1)
+el('next').onclick=()=>select(index+1)
+el('route').onchange=()=>select(Number(el('route').value))
+for(const id of ['split','type','find'])el(id).oninput=()=>filter()
+el('clear').onclick=()=>{for(const id of ['split','type','find'])el(id).value='';filter()}
+function start(){
+ const [uid,name]=location.hash.slice(1).split(',')
+ if(Object.hasOwn(labels,name))method=name
+ filter(uid||data.rows.find(r=>r.reference.length>=3)?.id)
+}
+window.addEventListener('hashchange',start)
+start()
+</script>
+</body>
+</html>
