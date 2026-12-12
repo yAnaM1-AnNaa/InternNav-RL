@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DualVLN · 轨迹交接实验室</title>
+<style>
+:root{--dark:#172e36;--muted:#52666b;--line:#d8e1e0;--a:#b95023;--b:#006b62;--bg:#f2f5f3;--panel:#fff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--dark);font:15px/1.55 "Segoe UI","Microsoft YaHei",system-ui,sans-serif}
+main{max-width:1350px;margin:auto;padding:28px 4vw}header,.bar,.group,.legend,.tools,.stats{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,.bar{justify-content:space-between}header{margin-bottom:18px}h1,h2,p{margin:0}h1{font-size:clamp(22px,2.6vw,35px);font-weight:680;letter-spacing:-.03em}h2{font-size:17px;font-weight:650}p,.muted,small{color:var(--muted);font-size:13px}
+.eyebrow{font:600 11px/1.6 ui-monospace,Consolas,monospace;color:var(--b);letter-spacing:.14em}
+button,select{color:var(--dark);border:1px solid #c9d6d5;border-radius:8px;padding:8px 13px;font:inherit;background:var(--panel);cursor:pointer}
+button:hover,select:hover{border-color:var(--b)}button:disabled{opacity:.5;cursor:default}
+button.primary{background:var(--b);color:white;border-color:var(--b);min-width:92px}button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #85bcb9}
+.zone{display:grid;grid-template-columns:minmax(320px,1.85fr) minmax(315px,1fr);gap:17px;margin:17px 0}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;overflow:hidden;box-shadow:0 2px 3px #17333205;min-width:0}
+.inset{padding:18px 20px}.stats{font-variant-numeric:tabular-nums;gap:24px}.stats b{font-size:23px;margin-right:5px}.stats b:not(:first-child){margin-left:12px}
+.legend{padding:14px 18px;border-bottom:1px solid var(--line);gap:16px;font-size:13px}.legend label{display:inline-flex;gap:6px;align-items:center}
+input{accent-color:var(--b)}input[type=checkbox]{margin:0}.a{color:var(--a)}.b{color:var(--b)}.dot{background:currentColor;border-radius:50%;width:9px;height:9px;display:inline-block}
+canvas{display:block;width:100%}#map{height:clamp(320px,44vh,545px);background:#fbfcfb}
+#playback{padding:14px 16px;display:grid;grid-template-columns:auto minmax(70px,1fr) auto;gap:12px;align-items:center;border-top:1px solid var(--line)}
+#seek{width:100%;margin:0}.num,td,th,output{font-variant-numeric:tabular-nums}.tools{gap:5px}.tools button{padding:7px 12px}
+#reply{overflow-wrap:anywhere;font:600 16px/1.5 ui-monospace,Consolas,monospace;padding:7px 0 2px;white-space:pre-wrap}
+table{width:100%;border-collapse:collapse;margin:14px 0;text-align:right;font-size:14px}th{font-weight:550}th:first-child,td:first-child{text-align:left}td,th{padding:9px 0;border-bottom:1px solid var(--line)}
+td:not(:first-child){font-size:18px;font-weight:600}#chart{height:118px;cursor:crosshair;margin:9px 0 3px}hr{height:1px;border:0;background:var(--line);margin:16px 0}
+.tag{font-size:12px;display:inline-block;background:#eef4f2;color:var(--b);border-radius:6px;padding:3px 8px}.tag.stop{background:#fbeee7;color:var(--a)}
+.foot{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin:18px 5px}.foot p{line-height:1.8}
+.foot b{display:block;color:var(--dark);font-size:14px;margin-bottom:2px}
+#nextRoute{flex-shrink:0}#scene,#route{font-family:ui-monospace,Consolas,monospace}#delta{font-size:13px;min-height:22px}
+@media(max-width:880px){.zone,.foot{grid-template-columns:1fr}.bar{gap:10px}main{padding:18px 12px}#map{height:370px}.legend{gap:13px}#playback{grid-template-columns:auto 1fr}#seek{grid-column:1/-1;grid-row:1}#clock{text-align:right}.inset{padding:15px}button,select{padding:7px 9px}.stats b{font-size:18px}.group{gap:6px}.tools{gap:4px}}
+</style></head>
+<body><main>
+<header><div><div class="eyebrow">DUALVLN &nbsp; / &nbsp; MP3D &nbsp; · &nbsp; IROS VLN-PE</div>
+<h1>轨迹交接实验室</h1><p>固定专家视角回放 · 6 Hz 观测 · 两种策略共享同一输入</p></div>
+<div class="stats" id="stats"></div></header>
+<div class="bar">
+<div class="group"><label for="scene">场景</label><select id="scene"></select><label for="route">路线</label><select id="route"></select>
+<button id="nextRoute">下一条 →</button></div>
+<div class="group"><button id="better">本路线改善最大帧</button><button id="worse">退步最大帧</button></div>
+</div>
+<div class="zone">
+<section class="card">
+<div class="legend"><label class="a"><input id="showA" type="checkbox" checked>10 步独立</label>
+<label class="b"><input id="showB" type="checkbox" checked>4 步共享 + 衔接</label>
+<label style="color:#6f5790"><input id="showRaw" type="checkbox">4 步共享原始</label>
+<label><input type="checkbox" id="showRef" checked>专家路径</label>
+<label style="margin-left:auto"><input id="zoom" type="checkbox" checked>跟随</label></div>
+<canvas id="map" aria-label="轨迹世界坐标俯视图"></canvas>
+<div id="playback"><div class="tools"><button id="prev" aria-label="上一帧">‹</button><button class="primary" id="play">▶ 播放</button><button id="next" aria-label="下一帧">›</button></div>
+<input type="range" id="seek" min="0" value="0" step="1" aria-label="回放帧"><output id="clock"></output></div>
+</section>
+<aside class="card inset"><div class="bar"><h2>当前帧</h2><span class="tag" id="frame"></span></div>
+<table><thead><tr><th>前 0.5 m · cm</th><th class="a">10 步</th><th class="b">4 步 + 衔接</th></tr></thead>
+<tbody><tr><td>衔接误差 ↓</td><td id="ap" class="a"></td><td id="bp" class="b"></td></tr>
+<tr><td>专家误差 ↓</td><td id="ae" class="a"></td><td id="be" class="b"></td></tr></tbody></table>
+<div id="delta"></div><hr>
+<div class="bar"><h2>全程衔接误差</h2><small id="ylim"></small></div>
+<canvas id="chart" aria-label="两种策略的衔接误差折线图，点击定位"></canvas>
+<p>点击曲线跳转。空白段缺少可配对轨迹或有效长度不足。</p><hr>
+<div class="bar"><h2>4 步组的规划回复</h2><span class="tag" id="phase"></span></div>
+<div id="reply"></div><p id="source"></p>
+</aside></div>
+<div class="foot"><p><b>如何看图</b>深色箭头指向实测机身朝向。灰线为专家路线，粗线标出各候选前 0.5 m，细线展示剩余部分。衔接误差对比上次计划在当前位姿下的剩余路径，专家误差对比真实后续路径。两项都按 10 个等弧长位置计算。用左右键逐帧，空格播放。</p>
+<p><b>解释边界</b>画面来自专家演示。模型回复不会改变下一帧。对方向箭头也探测 DiT 候选，STOP 后留空。两组均读取原始 R2R 指令，此页仅比较局部轨迹。最大改善和最大退步按钮按当前路线的衔接误差差值定位极值，不能代表总体表现。</p></div>
+</main><script type="application/json" id="trace">__TRACE_DATA__</script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id),routes=JSON.parse($('trace').textContent).routes;
+const scenes=[...new Set(routes.map(r=>r.scene))], count=routes.reduce((n,r)=>n+r.frames.length,0);
+$('stats').textContent=scenes.length+' 个场景   /   '+routes.length+' 条路线   /   '+count.toLocaleString()+' 帧';
+let route,frames,idx=0,timer=null,extent,ceiling;
+const amber='#b95023',teal='#006b62',dark='#172e36';
+const minmax=(v,lo,hi)=>Math.min(hi,Math.max(lo,v));
+function context(id){
+ const c=$(id),w=c.clientWidth,h=c.clientHeight,d=Math.min(devicePixelRatio || 1,2);
+ c.width=Math.round(w*d);c.height=Math.round(h*d);
+ const ctx=c.getContext('2d');ctx.scale(d,d);ctx.lineCap='round';ctx.lineJoin='round';
+ ctx.font='12px Segoe UI, Microsoft YaHei, sans-serif';return [ctx,w,h];
+}
+function line(ctx,points,color,width,dash=[]){
+ if(points.length<2)return;
+ ctx.strokeStyle=color;ctx.lineWidth=width;ctx.setLineDash(dash);ctx.beginPath();
+ points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.stroke();ctx.setLineDash([]);
+}
+function dot(ctx,[x,y],r,color){ctx.beginPath();ctx.arc(x,y,r,0,2*Math.PI);ctx.fillStyle=color;ctx.fill()}
+function near(path){
+ const p=[path[0]];let left=.5;
+ for(let i=1;i<path.length;i++){
+   const [x,y]=path[i-1],dx=path[i][0]-x,dy=path[i][1]-y,d=Math.hypot(dx,dy);
+   if(d>left){p.push([x+dx*left/d,y+dy*left/d]);break}
+   p.push(path[i]);left-=d;
+ }
+ return p;
+}
+function drawMap(f){
+ const [c,w,h]=context('map'),follow=$('zoom').checked,[x,y,yaw]=f.pose;
+ const [x0,y0,x1,y1]=extent;
+ const scale=follow?Math.min(w,h)/3.25:Math.min((w-70)/Math.max(.5,x1-x0),(h-80)/Math.max(.5,y1-y0));
+ const cx=follow?x+.32*Math.cos(yaw):(x0+x1)/2,cy=follow?y+.32*Math.sin(yaw):(y0+y1)/2;
+ const loc=([u,v])=>[w/2+(u-cx)*scale,h/2-(v-cy)*scale];
+ const grid=scale>=74?.5:scale>=29?1:scale>=12?2:5;
+ for(let k=Math.floor((cx-w/(2*scale))/grid);k*grid<cx+w/(2*scale);k++){
+   let u=loc([k*grid,cy])[0];line(c,[[u,0],[u,h]],'#e7eeeb',1);
+ }
+ for(let k=Math.floor((cy-h/(2*scale))/grid);k*grid<cy+h/(2*scale);k++){
+   let v=loc([cx,k*grid])[1];line(c,[[0,v],[w,v]],'#e7eeeb',1);
+ }
+ if($('showRef').checked){
+   const ref=frames.map(g=>loc(g.pose));
+   line(c,ref,'#bac7c9',5);line(c,ref.slice(0,idx+1),'#839697',4);
+   dot(c,ref[0],5,'#81989c');dot(c,ref.at(-1),6,dark);
+ }
+ for(const [path,color,show,dash] of [[f.raw,'#8064a3','showRaw',[3,5]],[f.a,amber,'showA',[8,5]],[f.b,teal,'showB',[]]]){
+   if(!path||!$(show).checked)continue;
+   const short=near(path).map(loc);
+   line(c,path.map(loc),color+'90',2,dash);line(c,short,color,4,dash);dot(c,short.at(-1),4,color);
+ }
+ const [px,py]=loc(f.pose);dot(c,[px,py],10,'#ffffff');
+ c.save();c.translate(px,py);c.rotate(-yaw);c.fillStyle=dark;c.beginPath();c.moveTo(13,0);c.lineTo(-8,-7);c.lineTo(-4,0);c.lineTo(-8,7);c.closePath();c.fill();c.restore();
+ c.fillStyle='#ffffffdc';c.fillRect(10,h-43,grid*scale+22,36);c.fillStyle=dark;c.fillText(grid+' m',20,h-25);
+ line(c,[[20,h-18],[20+grid*scale,h-18]],dark,2);
+ c.fillText('+Y ↑',w-45,25);
+ if(!f.a&&!f.b){c.fillStyle='#fff6e9';c.fillRect(12,10,160,29);c.fillStyle=amber;c.fillText('当前无轨迹输出',25,29)}
+}
+function drawChart(){
+ const [c,w,h]=context('chart');
+ const xy=(i,val)=>[6+i*(w-12)/Math.max(1,frames.length-1),h-11-val/ceiling*(h-19)];
+ for(let j=0;j<=4;j++)line(c,[xy(0,j*ceiling/4),xy(frames.length-1,j*ceiling/4)],'#e3e9e6',1);
+ const x=xy(idx,0)[0];line(c,[[x,2],[x,h-8]],dark,1,[2,3]);
+ for(const [key,color] of [['aPrefix',amber],['bPrefix',teal]]){
+   let seq=[];
+   frames.forEach((f,i)=>{if(f[key]!==null)seq.push(xy(i,f[key]));else{line(c,seq,color,2);seq=[]}});
+   line(c,seq,color,2);
+   if(frames[idx][key]!==null)dot(c,xy(idx,frames[idx][key]),4,color);
+ }
+}
+const cm=x=>x==null?'—':(100*x).toFixed(2);
+function draw(){
+ const f=frames[idx];
+ $('clock').textContent=(+f.t).toFixed(2)+' / '+(+frames.at(-1).t).toFixed(1)+' s';
+ $('seek').value=idx;$('prev').disabled=idx===0;$('next').disabled=idx===frames.length-1;
+ $('frame').textContent='#'+f.i+' / '+(frames.length-1);
+ for(const [id,key] of [['ap','aPrefix'],['bp','bPrefix'],['ae','aExpert'],['be','bExpert']])$(id).textContent=cm(f[key]);
+ const diff=f.aPrefix==null?null:f.aPrefix-f.bPrefix;
+ $('delta').textContent=diff==null?'本帧没有可配对的衔接误差。':'4 步组衔接误差'+(diff>=0?'减少 ':'增加 ')+cm(Math.abs(diff))+' cm';
+ $('delta').style.color=diff==null?dark:diff>=0?teal:amber;
+ $('reply').textContent=f.reply||'无回复记录';
+ $('phase').textContent=!f.b?'无轨迹':f.source===idx?'新计划':'沿用计划';
+ $('phase').className='tag'+(f.b?'':' stop');
+ $('source').textContent=f.source==null?'来源帧未知':'计划来自第 '+f.source+' 帧，已过去 '+(f.t-frames[f.source].t).toFixed(2)+' s';
+ drawMap(f);drawChart();
+}
+function pause(){clearInterval(timer);timer=null;$('play').textContent='▶ 播放'}
+function jump(i){pause();idx=minmax(i,0,frames.length-1);draw()}
+function toggle(){
+ if(timer)return pause();
+ if(idx===frames.length-1)jump(0);
+ $('play').textContent='Ⅱ 暂停';timer=setInterval(()=>{if(idx<frames.length-1){idx++;draw()}if(idx===frames.length-1)pause()},1000/6);
+}
+function choose(r){
+ route=r;frames=r.frames;
+ $('scene').value=r.scene;
+ $('route').replaceChildren(...routes.filter(t=>t.scene===r.scene).map(t=>new Option(t.route,t.route)));
+ $('route').value=r.route;
+ $('seek').max=frames.length-1;
+ const xx=frames.map(f=>f.pose[0]),yy=frames.map(f=>f.pose[1]);
+ extent=[Math.min(...xx),Math.min(...yy),Math.max(...xx),Math.max(...yy)];
+ ceiling=Math.max(.01,Math.ceil(Math.max(...frames.map(f=>Math.max(f.aPrefix||0,f.bPrefix||0)))*100)/100);
+ $('ylim').textContent='0 – '+Math.round(100*ceiling)+' cm';
+ const scored=frames.filter(f=>f.aPrefix!=null&&f.bPrefix!=null).sort((a,b)=>(b.aPrefix-b.bPrefix)-(a.aPrefix-a.bPrefix));
+ $('better').disabled=!(scored.length&&scored[0].aPrefix>scored[0].bPrefix);
+ $('worse').disabled=!(scored.length&&scored.at(-1).aPrefix<scored.at(-1).bPrefix);
+ $('better').onclick=()=>jump(scored[0].i);$('worse').onclick=()=>jump(scored.at(-1).i);
+ jump(frames.findIndex(f=>f.aPrefix!=null&&f.aExpert!=null));
+}
+$('scene').replaceChildren(...scenes.map(s=>new Option(s,s)));
+$('scene').onchange=e=>choose(routes.find(r=>r.scene===e.target.value));
+$('route').onchange=e=>choose(routes.find(r=>r.scene===route.scene&&String(r.route)===e.target.value));
+$('nextRoute').onclick=()=>choose(routes[(routes.indexOf(route)+1)%routes.length]);
+$('play').onclick=toggle;$('prev').onclick=()=>jump(idx-1);$('next').onclick=()=>jump(idx+1);
+$('seek').oninput=e=>jump(Number(e.target.value));
+$('chart').onclick=e=>jump(Math.round((e.offsetX-6)/Math.max(1,e.target.clientWidth-12)*(frames.length-1)));
+for(const id of ['showA','showB','showRaw','showRef','zoom'])$(id).onchange=draw;
+window.onresize=draw;
+document.addEventListener('keydown',e=>{
+ if(e.target.tagName==='SELECT'||e.altKey||e.ctrlKey||e.metaKey)return;
+ if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();jump(idx+(e.key==='ArrowLeft'?-1:1))}
+ if(e.code==='Space'&&e.target.tagName!=='BUTTON'&&e.target.type!=='checkbox'){e.preventDefault();toggle()}
+});
+choose(routes[0]);
+</script></body></html>

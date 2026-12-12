@@ -5,7 +5,14 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from internnav.model.utils.adaptive_prefix import AdaptivePrefix, AdaptivePrefixConfig
+from internnav.model.utils.adaptive_prefix import (
+    AdaptivePrefix,
+    AdaptivePrefixConfig,
+    _arc,
+    _bearing_difference,
+    _limit_bearing,
+    _station_bearing,
+)
 from internnav.model.utils.trajectory_selection import TrajectorySelector, _rotation
 from scripts.eval.compare_prefix import _plans, replay
 from scripts.eval.moving_replay import _plans as _baseline_plans
@@ -72,6 +79,60 @@ def test_current_candidate_uncertainty_gives_more_weight_to_compatible_prior():
         return np.linalg.norm(adaptive.choose(candidates, pose, mean=mean)[5] - mean[5])
 
     assert correction([mean - deviation, mean + deviation]) > correction([mean, mean]) > 0
+
+
+def test_bearing_limit_scales_the_whole_correction_and_checks_final_step_lengths():
+    pose = np.zeros(3)
+    mean = _path(0.3)
+
+    def choose(limit, max_step=0.5):
+        adaptive = AdaptivePrefix(AdaptivePrefixConfig(bearing_limit_deg=limit), max_step_m=max_step)
+        adaptive.choose(_path()[None], pose)
+        return adaptive.choose(mean[None], pose)
+
+    unlimited = choose(None)
+    capped = choose(1.0)
+    reference = _station_bearing(mean, _arc(mean))
+    assert _bearing_difference(unlimited, reference) > 1.0
+    assert 0.0 < _bearing_difference(capped, reference) <= 1.0
+    scale = (capped[5, 1] - mean[5, 1]) / (unlimited[5, 1] - mean[5, 1])
+    assert 0.0 < scale < 1.0
+    np.testing.assert_allclose(capped, mean + scale * (unlimited - mean), atol=1e-12)
+    np.testing.assert_array_equal(choose(180), unlimited)
+    np.testing.assert_array_equal(choose(1.0, max_step=0.001), mean)
+
+
+def test_bearing_retry_resamples_arc_station_and_stops_after_bounded_attempts():
+    mean = np.array([[0.0, 0.0], [0.6, 0.0]])
+    blend = np.array([[0.0, 0.0], [2.0, 2.0]])
+    distance = _arc(mean)
+    correction = blend - mean
+    ratio = 1.0 / _bearing_difference(blend, 0.0)
+    first_trial = mean + ratio * correction
+    assert _bearing_difference(first_trial, 0.0) > 1.0
+    capped = _limit_bearing(mean, distance, correction, blend, 1.0)
+    assert 0.0 < _bearing_difference(capped, 0.0) <= 1.0
+    severe = np.array([[0.0, 0.0], [20.0, 20.0]])
+    np.testing.assert_array_equal(_limit_bearing(mean, distance, severe - mean, severe, 1.0), mean)
+
+
+def test_bearing_limit_retains_mean_if_station_is_short_or_degenerate():
+    valid = _path()
+    short = _path(0.25) * 0.25
+    stationary_at_station = np.array([[0.0, 0.0], [0.25, 0.0], [0.0, 0.0]])
+    short = np.array([short[0], short[16], short[-1]])
+    full = np.array([valid[0], valid[16], valid[-1]])
+    for mean, blend in ((short, full), (full, short), (stationary_at_station, full), (full, stationary_at_station)):
+        np.testing.assert_array_equal(_limit_bearing(mean, _arc(mean), blend - mean, blend, 1.0), mean)
+    a = _path(np.deg2rad(179))
+    b = _path(np.deg2rad(-179))
+    assert _bearing_difference(b, _station_bearing(a, _arc(a))) == pytest.approx(2.0)
+
+
+@pytest.mark.parametrize("limit", [-1, 181, np.nan, np.inf])
+def test_bearing_limit_rejects_invalid_values(limit):
+    with pytest.raises(ValueError, match="bearing_limit_deg"):
+        AdaptivePrefixConfig(bearing_limit_deg=limit)
 
 
 def test_interrupted_history_matches_a_fresh_selector():

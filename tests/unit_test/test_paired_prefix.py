@@ -79,9 +79,10 @@ def test_same_directory_cli_uses_true_index_zero_time_and_only_two_methods(tmp_p
     output = tmp_path / "report.json"
     script = Path(__file__).resolve().parents[2] / "scripts" / "eval" / "paired_prefix.py"
     subprocess.run([sys.executable, str(script), "--a", str(directory), "--b", str(directory),
-                    "--output", str(output)], check=True, capture_output=True)
+                    "--bearing-limit-deg", "1", "--output", str(output)], check=True, capture_output=True)
     report = json.loads(output.read_text(encoding="utf-8"))
     assert report["same_directory"]
+    assert report["bearing_limit_deg"] == 1.0
     strata = report["strata"]
     assert strata["all"]["common_frames"] == 6
     assert strata["all"]["frames_with_elapsed_time"] == 3
@@ -89,6 +90,29 @@ def test_same_directory_cli_uses_true_index_zero_time_and_only_two_methods(tmp_p
     assert strata["late"]["common_frames"] == 1
     assert tuple(strata["all"]["expert_error_m"]["means"]) == SAME_DIRECTORY_METHODS
     assert "with_medoid" not in strata["all"]
+
+
+def test_bearing_limit_preserves_baselines_and_native_pair_support(tmp_path):
+    a, b = tmp_path / "a", tmp_path / "b"
+    _write(a, [0, 1, 2])
+    target = _write(b, [0, 1, 2])
+    with np.load(target, allow_pickle=False) as recording:
+        fields = dict(recording)
+    directions = 0.35 - fields["poses"][1:, 2]
+    fields["deltas"][1:, ..., 0] = 0.2 * np.cos(directions)[:, None, None]
+    fields["deltas"][1:, ..., 1] = 0.2 * np.sin(directions)[:, None, None]
+    np.savez(target, **fields)
+    unlimited = compare(a, b, bootstrap_replicates=0)
+    limited = compare(a, b, bootstrap_replicates=0, bearing_limit_deg=1.0)
+    assert "bearing_limit_deg" not in unlimited
+    assert limited["bearing_limit_deg"] == 1.0
+    for name in ("prefix_error_m", "expert_error_m"):
+        before = unlimited["strata"]["all"][name]
+        after = limited["strata"]["all"][name]
+        assert before["matched_samples"] == after["matched_samples"]
+        for method in CORE_METHODS[:-1]:
+            assert before["means"][method] == after["means"][method]
+        assert before["means"]["b_adaptive_prefix"] != after["means"]["b_adaptive_prefix"]
 
 
 def test_medoid_support_keeps_core_comparisons_and_bootstraps_routes(tmp_path):

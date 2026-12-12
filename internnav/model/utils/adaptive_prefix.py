@@ -7,6 +7,10 @@ import numpy as np
 from internnav.model.utils.trajectory_selection import _prior_in_ego, _rotation
 
 
+_BEARING_STATION_M = 0.5
+_BEARING_ATTEMPTS = 8
+
+
 @dataclass(frozen=True)
 class AdaptivePrefixConfig:
     horizon_m: float = 0.9
@@ -17,16 +21,22 @@ class AdaptivePrefixConfig:
     disagreement_floor_m: float = 0.075
     spread_scale: float = 1.5
     cross_track_restore: float = 0.25
+    bearing_limit_deg: float | None = None
 
     def __post_init__(self):
         for field in fields(self):
             name = field.name
             value = getattr(self, name)
+            if name == "bearing_limit_deg" and value is None:
+                continue
             if type(value) not in (float, int) or not np.isfinite(value):
                 raise ValueError(f"{name} must be finite")
             if name in ("max_blend", "cross_track_restore"):
                 if not 0 <= value <= 1:
                     raise ValueError(f"{name} must be between 0 and 1")
+            elif name == "bearing_limit_deg":
+                if not 0 <= value <= 180:
+                    raise ValueError(f"{name} must be between 0 and 180")
             elif value <= 0:
                 raise ValueError(f"{name} must be positive")
 
@@ -51,6 +61,47 @@ def _spread(candidates, stations):
     samples = np.asarray(samples)
     center = np.median(samples, axis=0)
     return np.median(np.linalg.norm(samples - center, axis=-1), axis=0)
+
+
+def _station_bearing(path, arc):
+    if not np.isfinite(arc[-1]) or arc[-1] < _BEARING_STATION_M:
+        return None
+    chord = _sample(path, arc, [_BEARING_STATION_M])[0] - path[0]
+    if not np.isfinite(chord).all() or np.linalg.norm(chord) <= 1e-6:
+        return None
+    return np.arctan2(chord[1], chord[0])
+
+
+def _bearing_difference(path, bearing):
+    candidate = _station_bearing(path, _arc(path))
+    if candidate is None:
+        return None
+    return abs(np.rad2deg((candidate - bearing + np.pi) % (2 * np.pi) - np.pi))
+
+
+def _limit_bearing(mean, distance, correction, blend, limit):
+    bearing = _station_bearing(mean, distance)
+    if bearing is None:
+        return mean
+    difference = _bearing_difference(blend, bearing)
+    if difference is None:
+        return mean
+    if difference <= limit:
+        return blend
+    if limit == 0:
+        return mean
+
+    # Re-sample every trial: a different gain also moves its arc-length station.
+    scale = limit / difference
+    for _ in range(_BEARING_ATTEMPTS):
+        candidate = mean + scale * correction
+        difference = _bearing_difference(candidate, bearing)
+        if difference is None:
+            return mean
+        if difference <= limit:
+            return candidate
+        scale *= 0.8
+    return mean
 
 
 def blend_prefix(mean, candidates, pose, previous_world, previous_pose, config, *, min_length_m, max_step_m):
@@ -99,7 +150,10 @@ def blend_prefix(mean, candidates, pose, previous_world, previous_pose, config, 
     fade = np.clip((1.0 - distance / horizon) / 0.75, 0.0, 1.0)
     taper = fade**2 * (3.0 - 2.0 * fade)
     gain = config.max_blend * motion_support * max(0.0, track_support) * prior_support * taper
-    blend = mean + gain[:, None] * (reference[len(stations):] - mean)
+    correction = gain[:, None] * (reference[len(stations):] - mean)
+    blend = mean + correction
+    if config.bearing_limit_deg is not None:
+        blend = _limit_bearing(mean, distance, correction, blend, config.bearing_limit_deg)
     steps = np.linalg.norm(np.diff(blend, axis=0), axis=1)
     if steps.max() <= max_step_m and steps.sum() >= min_length_m:
         return blend
