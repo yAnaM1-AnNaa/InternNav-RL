@@ -402,3 +402,35 @@ def test_local_stop_replans_with_no_evaluator_information():
     policy.reset(route, 42)
     assert policy.act(view, None)[0] == 'repeated_plan'
     assert calls[-3:] == [[], [], []]
+
+
+def test_exhaustive_blind_controls_keep_goal_and_reject_missing_donors(tmp_path):
+    import hashlib
+    from dataclasses import replace
+    from scripts.eval.gs_instruction_controls import METRICS, Mirrored, audit_start, summarize as audit, trial
+    world = World()
+    left = replace(sample('a'), instruction='Go 5 meters.')
+    right = replace(sample('b', goal=1.), instruction='Go 1 meter.')
+    mirror = Mirrored(True)
+    mirror.reset('Turn slightly left and go 1 meter.', 42)
+    assert mirror.commands == ['turn_right'] + ['move_forward']*4
+    rows = []
+    for task, other in [(left, right), (right, left)]:
+        ref = trial(world, task)[0]
+        rows.append(audit_start(world, task, [other], ref))
+        with pytest.raises(ValueError, match='distinct'):
+            audit_start(world, task, [task], ref)
+        with pytest.raises(ValueError, match='disagrees'):
+            audit_start(world, task, [other], dict(ref, events=[]))
+    cohort = hashlib.sha256(b'room/a\nroom/b\n').hexdigest()
+    path = tmp_path/'scenes/room.json'
+    scene = dict(rows=rows, config=dict(metrics=list(METRICS), sample=cohort))
+    write_record(path, scene)
+    report = audit(tmp_path)
+    assert report['turning'] is None
+    assert report['all']['correct_successes'] == report['all']['pairs'] == 2
+    assert report['all']['macro']['other']['success'] == 0
+    rows[0]['other'].clear()
+    write_record(path, scene)
+    with pytest.raises(ValueError, match='Missing'):
+        audit(tmp_path)

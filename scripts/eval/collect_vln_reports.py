@@ -104,6 +104,27 @@ def timing(data):
                 groups=values, support=support, comparisons=comparisons)
 
 
+def motion_ablation(raw, expected_frames):
+    names = set(raw['variants'])
+    counts = raw['counts']
+    if (counts['frames'] != expected_frames or counts['common'] != counts['frames']
+            or any(raw['rejected'].values()) or sum(row['counts']['frames'] for row in raw['routes']) != expected_frames):
+        raise ValueError('Incomplete replay in motion ablation')
+    for key in names:
+        if counts[key + '_block_change']:
+            raise ValueError('Action mismatch in command-preserving comparison')
+    stats = {}
+    for metric, result in raw['summary'].items():
+        if set(result['means']) != names:
+            raise ValueError('Incomplete paired means')
+        if metric.endswith('_m'):
+            comparisons = {key: v for key, v in result['comparisons'].items()
+                           if key.endswith('_minus_center') or key in (
+                               'recenter_minus_block', 'weak_minus_handoff', 'uniform_minus_mixed')}
+            stats[metric] = dict(**pick(result, ('n', 'routes', 'scenes', 'means')), comparisons=comparisons)
+    return dict(variants=raw['variants'], counts=counts, summary=stats)
+
+
 def compile_reports(root, extra=(), manifest=None):
     checksums = {}
 
@@ -204,6 +225,10 @@ def compile_reports(root, extra=(), manifest=None):
                 raise ValueError('Mismatch in number of successful stops')
         diagnostics[key] = detail['arms']
     additions = {k: read(f'{r3}/{v}.json') for k, v in plan.get('aggregates', {}).items()}
+    if 'motion_ablations' in plan:
+        additions['motion_ablations'] = {
+            name: motion_ablation(read(f'{r3}/{spec["path"]}.json'), actions[spec['cohort']]['counts']['frames'])
+            for name, spec in plan['motion_ablations'].items()}
     if 'timing' in plan:
         additions['timing'] = timing(read(f"{r3}/{plan['timing']}.json"))
     for mapping in extra:

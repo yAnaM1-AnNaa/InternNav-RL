@@ -90,6 +90,7 @@ def test_preserve_motion_block_roundtrips_through_the_online_selector(tmp_path):
 
 
 def test_offset_comparison_keeps_the_original_cohort_and_breaks_at_gaps(tmp_path):
+    from scripts.eval.collect_vln_reports import motion_ablation
     from scripts.eval.exported_actions import RESTORATION, _strata, evaluate
     _recording(tmp_path, 'a', '1')
     _recording(tmp_path, 'b', '2', offset=.1)
@@ -108,6 +109,13 @@ def test_offset_comparison_keeps_the_original_cohort_and_breaks_at_gaps(tmp_path
     assert _strata(first, second, [0, 1], 1) == ['straight', 'fresh']
     assert _strata(first, second, None, 1) == ['straight']
     assert _strata(None, second, None, 0) == ()
+    aggregate = motion_ablation(result, 10)
+    assert 'recenter_minus_block' in aggregate['summary']['prefix_m']['comparisons']
+    with pytest.raises(ValueError, match='Incomplete replay'):
+        motion_ablation(result, 9)
+    result['counts']['half_block_change'] = 1
+    with pytest.raises(ValueError, match='Action mismatch'):
+        motion_ablation(result, 10)
 
 
 def test_advancing_and_rotating_reprojects_the_same_world_path():
@@ -148,6 +156,30 @@ def test_plan_handoff_uses_source_ids_and_keeps_last_emitted_center():
     for invalid in (True, -.01, 1.1, float('nan')):
         with pytest.raises(ValueError):
             AdaptivePrefixConfig(reuse_gain=invalid)
+
+
+def test_handoff_window_delays_the_gate_without_delaying_the_new_prediction():
+    from dataclasses import replace
+    from scripts.eval.handoff_window import assess, emit
+    from scripts.eval.moving_replay import Recording
+    poses = np.zeros((4, 3))
+    deltas = np.zeros((4, 32, 32, 3), dtype=np.float32)
+    for frame, yaw in zip(deltas, (0., .05, -.05, .01)):
+        frame[..., :2] = np.diff(_path(yaw), axis=0) * 4
+    ids = np.array([0, 1, 1, 1])
+    paths = emit(deltas, poses, ids)
+    for i, row in enumerate(paths):
+        assert np.array_equal(row[0], row[1]) == (i != 2)
+        assert np.array_equal(row[0], row[2]) == (i != 1)
+    expert = np.column_stack([np.arange(16)*.1, np.zeros((16, 2))])
+    rec = Recording('x', 'y', deltas, poses, np.arange(4), expert, sensor_stride=1, plan_sources=ids)
+    counts, values = assess(rec)
+    assert counts['matched'] == counts['now_edits'] == counts['late_edits'] == 1
+    np.testing.assert_allclose(values[5], values[:3].mean(axis=0))
+    np.testing.assert_allclose(values[6], values[3:5].mean(axis=0))
+    assert assess(replace(rec, indices=np.array([0, 1, 3, 4])))[0]['incomplete'] == 1
+    assert assess(replace(rec, expert_poses=expert[:4]))[0]['short'] == 1
+    assert assess(replace(rec, plan_sources=np.array([0, 1, 1, 3])))[1] is None
 
 
 def test_motion_and_turn_reduce_gain_and_tail_stays_at_current_mean():

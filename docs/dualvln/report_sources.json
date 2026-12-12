@@ -8,7 +8,10 @@
     "source_retention": "retention",
     "source_outline_g2": "source_outline_eval/0/summary",
     "source_outline_g3": "source_outline_eval/1/summary",
-    "order_audit": "order_audit"
+    "order_audit": "order_audit",
+    "dispersion": "dispersion",
+    "handoff_windows": "window",
+    "gs_instruction_controls": "gs_controls/summary"
   },
   "weights": [
     "round3/outline.pt",
@@ -208,6 +211,75 @@
       "uid_sha256": "dee83a6387faf03f7121596ffa023c0462e9b7c624f902d4a7727d5c664175c1",
       "long": true,
       "skip": 6
+    },
+    "gs_main": {
+      "reference": "direct",
+      "arms": {
+        "direct": "gs_main/direct",
+        "lora": "gs_main/lora",
+        "sentence": "gs_main/sentence",
+        "forward": "gs_far/forward",
+        "meters": "gs_far/meters",
+        "metric_text": "gs_far/metric_text"
+      },
+      "limit": 5,
+      "scenes": 19,
+      "episodes": 95,
+      "uid_sha256": "c649a71027df5d32c51a7580a5203a10c47f041b58d1b1c238e7f8c1934c8d22"
+    }
+  },
+  "motion_ablations": {
+    "restoration_dev": {
+      "path": "restore_dev/0",
+      "cohort": "dev"
+    },
+    "restoration_main": {
+      "path": "restoration/0",
+      "cohort": "main"
+    },
+    "restoration_held": {
+      "path": "restoration/1",
+      "cohort": "held"
+    },
+    "restoration_r314": {
+      "path": "restoration/2",
+      "cohort": "r314"
+    },
+    "handoff_dev": {
+      "path": "handoff_dev/0",
+      "cohort": "dev"
+    },
+    "handoff_main": {
+      "path": "handoff/0",
+      "cohort": "main"
+    },
+    "handoff_held": {
+      "path": "handoff/1",
+      "cohort": "held"
+    },
+    "handoff_r314": {
+      "path": "handoff/2",
+      "cohort": "r314"
+    },
+    "handoff_t10_main": {
+      "path": "handoff_noise/0",
+      "cohort": "main"
+    },
+    "handoff_t10_held": {
+      "path": "handoff_noise/1",
+      "cohort": "held"
+    },
+    "handoff_t10_r314": {
+      "path": "handoff_noise/2",
+      "cohort": "r314"
+    },
+    "handoff_t4": {
+      "path": "handoff_noise/3",
+      "cohort": "main"
+    },
+    "handoff_t4sa": {
+      "path": "handoff_noise/4",
+      "cohort": "main"
     }
   }
 }
