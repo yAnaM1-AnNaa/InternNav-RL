@@ -68,6 +68,8 @@ if __name__ == '__main__':
     parser.add_argument('--decisions', type=Path, required=True)
     parser.add_argument('--routes', type=Path, required=True)
     parser.add_argument('--audit', type=Path, required=True)
+    parser.add_argument('--splits', nargs='+', choices=('train', 'dev', 'test'), default=('train', 'dev', 'test'),
+                        help='Use --splits test for a held-out-only conversion')
     args = parser.parse_args()
-    for split in ('train', 'dev', 'test'):
+    for split in args.splits:
         print(json.dumps(convert(args.decisions / f'{split}.jsonl', args.routes, args.audit, split)))

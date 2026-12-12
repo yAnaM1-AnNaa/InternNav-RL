@@ -1,5 +1,7 @@
 # 从目的地指令到在线子任务
 
+新增了完整英文路线的逐步拆分和起点清单两种适配器。[单张 RGB 试用](dualvln/round3_reproduce.md) · [子任务评测](dualvln/subtask_results.md) · [交互结果](dualvln/closed_loop_results.md)
+
 这个分支在 InternVLA-N1-DualVLN 上加入目标规划器。给出 `Go to the bathroom.` 后，规划器只决定当前的一步。到达局部目标、局部超时或连续三次被风险筛选器拒绝后，系统重新观察并决定下一步。未观测到的房间布局无法由目标文本确定。评估时需要允许探索、恢复和报告受阻。
 
 [小样本实验与失败案例](closed_loop_pilot.md) · [轨迹选择和风险头](nextdit_trajectory_selection.md) · [评估指标](navigation_evaluation.md)

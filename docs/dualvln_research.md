@@ -1,5 +1,9 @@
 # DualVLN 研究记录 | 机器人凭什么判断自己已经到达？
 
+**最新闭环实验**　[任务结果与限制](dualvln/closed_loop_results.md) · [子任务拆分和 LoRA](dualvln/subtask_results.md) · [长程记忆与轨迹衔接](dualvln/memory_and_motion.md) · [单图试用与复现](dualvln/round3_reproduce.md)
+
+以下保留早期固定录像上的研究。新的交互试验已经让模型动作改变下一帧，并单独汇报。早期 STEPP 记录保留供追溯，本轮没有加入该分支。
+
 2026 年 12 月 12 日至 13 日 · 本地分支 `research/closed-loop-vln` · 单卡 RTX 5090 D · [实验协议、命令和数据来源](dualvln/protocol.md) · [场景与过滤清单](dualvln/data_audit.json)
 
 这轮工作围绕两个可以证伪的问题。给定目的地，局部策略报告 STOP 后，规划器能否区分「刚好到达」与「最后一步根本没走」？当规划器和轨迹生成器共用显卡时，减少流匹配采样步数、跨帧复用随机输入，能否同时改善轨迹交接、跟踪和感知时效？
