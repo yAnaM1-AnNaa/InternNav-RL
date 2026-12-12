@@ -592,6 +592,8 @@ def evaluate(args):
             'risk': {
                 'head': str(args.head.resolve(strict=True)),
                 'head_type': getattr(args, 'head_type', 'patch'),
+                **({'direct_head': str(args.direct_head.resolve())} if getattr(args, 'direct_head', None) else {}),
+                **({'calibration': str(args.calibration.resolve())} if getattr(args, 'calibration', None) else {}),
                 **({'threshold': args.threshold} if getattr(args, 'threshold', None) is not None else {}),
                 'ground_to_patch': np.eye(3).tolist(),
                 'radius_m': args.radius_m,
@@ -687,6 +689,8 @@ def evaluate(args):
             'rank_min_visible_fraction': args.rank_min_coverage,
             'pair_min_teacher_fraction': args.pair_min_coverage,
             'head_sha256': file_digest(args.head),
+            'direct_head_sha256': file_digest(args.direct_head) if getattr(args, 'direct_head', None) else None,
+            'calibration_sha256': file_digest(args.calibration) if getattr(args, 'calibration', None) else None,
             'head_type': getattr(args, 'head_type', 'patch'),
         },
         'join': {
@@ -727,7 +731,9 @@ def main():
         '--recordings', type=Path, required=True, help='One DiT recording order folder containing NPZ/JSON pairs'
     )
     parser.add_argument('--head', type=Path, required=True)
-    parser.add_argument('--head-type', choices=('patch', 'stepp_reconstruction'), default='patch')
+    parser.add_argument('--head-type', choices=('patch', 'stepp_reconstruction', 'calibrated_fusion'), default='patch')
+    parser.add_argument('--direct-head', type=Path)
+    parser.add_argument('--calibration', type=Path)
     parser.add_argument('--threshold', type=float, help='Explicit normalized cost threshold for the selected head')
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--device', default='cpu')

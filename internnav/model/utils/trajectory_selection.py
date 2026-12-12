@@ -1,5 +1,6 @@
 """Episode-local candidate selection for NextDiT, using metre-valued forward/left paths."""
 
+import hashlib
 import json
 import os
 import time
@@ -61,6 +62,10 @@ class _Risk:
     max_unknown_fraction: float
     weight: float
     unknown_weight: float
+    strict_above: bool = False
+
+    def rejects(self, peak):
+        return peak > self.threshold if self.strict_above else peak >= self.threshold
 
 
 def _prior_in_ego(world_path, pose, max_cross_track_m):
@@ -121,6 +126,47 @@ def _load_patch_head(path, device):
     return head, weights.get("threshold")
 
 
+class _FusedRisk(nn.Module):
+    """Fuse frozen Sys1 reconstruction and proxy-head scores on the development floor distribution."""
+
+    def __init__(self, patch, direct, distributions):
+        super().__init__()
+        self.patch, self.direct = patch, direct
+        self.ground = tuple(np.asarray(distributions[name + '_ground_sorted'], dtype=np.float64)
+                            for name in ('student', 'direct_stepp'))
+
+    @torch.no_grad()
+    def forward(self, tokens):
+        from .risk_calibration import fusion_score
+
+        pair = torch.cat((self.patch(tokens), self.direct(tokens)), dim=-1).detach().cpu().numpy()
+        if not np.isfinite(pair).all():
+            return torch.full((*tokens.shape[:-1], 1), torch.nan, dtype=torch.float64)
+        # Projection and candidate scoring already run on CPU. Transfer both heads once.
+        values = fusion_score(pair[..., 0], pair[..., 1], *self.ground)
+        return torch.from_numpy(np.asarray(values, dtype=np.float64)[..., None])
+
+
+def _calibrated_head(base_dir, config, device):
+    from .direct_stepp import load_direct_stepp
+    from .risk_calibration import load_risk_calibration
+
+    for field in ('calibration', 'direct_head'):
+        if not isinstance(config.get(field), str) or not config[field]:
+            raise ValueError(f'Fused risk requires {field}')
+    if 'threshold' in config:
+        raise ValueError('Fused risk uses only the development calibration threshold')
+    calibration = load_risk_calibration(base_dir / config['calibration'])
+    paths = dict(student=base_dir / config['head'], direct_stepp=base_dir / config['direct_head'])
+    for name, path in paths.items():
+        if hashlib.sha256(path.read_bytes()).hexdigest() != calibration['checkpoint_sha256'][name]:
+            raise ValueError(f'Wrong checkpoint for risk calibration: {name}')
+    patch, _ = _load_patch_head(paths['student'], device)
+    direct = load_direct_stepp(paths['direct_stepp'], device)
+    head = _FusedRisk(patch, direct, calibration['fusion']).eval()
+    return head, calibration['thresholds']['fused']
+
+
 def _head_and_risk(config, base_dir, device):
     checkpoint = config.get("head")
     if not isinstance(checkpoint, str) or not checkpoint:
@@ -132,11 +178,14 @@ def _head_and_risk(config, base_dir, device):
         # This checkpoint predicts token vectors, not calibrated risk probabilities.
         # Require an explicit cost threshold whenever this backend is selected.
         default_threshold = None
+    elif kind == "calibrated_fusion":
+        head, default_threshold = _calibrated_head(base_dir, config, device)
     elif kind == "patch":
         head, default_threshold = _load_patch_head(base_dir / checkpoint, device)
     else:
         raise ValueError("Unknown risk head_type")
-    threshold = _number(config, "threshold", default_threshold, minimum=0, maximum=1, open_minimum=True)
+    threshold = _number(config, "threshold", default_threshold, minimum=0, maximum=1,
+                        open_minimum=kind != "calibrated_fusion")
     radius = _number(config, "radius_m", None, minimum=0, maximum=2, open_minimum=True)
     projection = np.asarray(config.get("ground_to_patch"), dtype=np.float64)
     if projection.shape != (3, 3) or not np.isfinite(projection).all() or np.linalg.matrix_rank(projection) != 3:
@@ -148,6 +197,7 @@ def _head_and_risk(config, base_dir, device):
     risk = _Risk(
         projection=projection,
         threshold=threshold,
+        strict_above=kind == "calibrated_fusion",
         offsets=offsets,
         horizon_m=_number(config, "horizon_m", None, minimum=0.05, maximum=10),
         step_m=_number(config, "step_m", 0.05, minimum=0.01, maximum=0.1),
@@ -311,7 +361,7 @@ class TrajectorySelector:
         details = {"samples": len(paths), "valid": len(proposals)}
         if self.risk is not None:
             peak, mean, unknown = self._risk_metrics(proposals, grid)
-            high_risk = peak >= self.risk.threshold
+            high_risk = self.risk.rejects(peak)
             uncovered = unknown > self.risk.max_unknown_fraction
             allowed = ~high_risk & ~uncovered
             details.update(high_risk=int(high_risk.sum()), insufficient_coverage=int(uncovered.sum()))
@@ -334,7 +384,7 @@ class TrajectorySelector:
             p = m = u = None
             if safe and self.risk is not None:
                 p, m, u = (float(v[0]) for v in self._risk_metrics(fused[None], grid))
-                safe = (p < self.risk.threshold and u <= self.risk.max_unknown_fraction
+                safe = (not self.risk.rejects(p) and u <= self.risk.max_unknown_fraction
                         and p <= float(peak.max()) and m <= float(mean.max()))
             if safe:
                 truncated = False
@@ -386,7 +436,7 @@ class TrajectorySelector:
                 if blend_allowed and self.risk is not None:
                     new_peak, new_mean, new_unknown = (result[0] for result in self._risk_metrics(blend[None], grid))
                     blend_allowed = (
-                        new_peak < self.risk.threshold and new_peak <= peak[selected]
+                        not self.risk.rejects(new_peak) and new_peak <= peak[selected]
                         and new_mean <= mean[selected] and new_unknown <= unknown[selected]
                     )
                     if blend_allowed:
@@ -433,7 +483,7 @@ class TrajectorySelector:
             return False
         peak, _, unknown = self._risk_metrics(points[None], self._current_grid)
         self.stats.update(execution_peak_risk=float(peak[0]), execution_unknown_fraction=float(unknown[0]))
-        if peak[0] >= self.risk.threshold or unknown[0] > self.risk.max_unknown_fraction:
+        if self.risk.rejects(peak[0]) or unknown[0] > self.risk.max_unknown_fraction:
             details = {key: value for key, value in self.stats.items() if key not in {"blocked", "reason"}}
             self.block("execution_path_rejected", **details)
             return False
@@ -445,7 +495,7 @@ class TrajectorySelector:
             return None
         head_input = tokens.to(device=next(self.head.parameters()).device, dtype=torch.float32)
         with torch.autocast(head_input.device.type, enabled=False):
-            return self.head(head_input).float().reshape(_PATCH_GRID).cpu().numpy()
+            return self.head(head_input).reshape(_PATCH_GRID).cpu().numpy()
 
     @torch.no_grad()
     def select(self, deltas, tokens, pose):
