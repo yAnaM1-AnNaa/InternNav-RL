@@ -2,6 +2,20 @@
 
 [实验结论](closed_loop_results.md) · [输入数据与早期回放](protocol.md) · [匹配清单](report_sources.json) · [聚合报告](recorded_results.json)
 
+## 先看结果或只在 CPU 上拆分
+
+本地研究工作树中，直接打开 `results/dualvln/round3/index.html`。可以查看闭环指标、切换场景、跳转到动作和画面。打开 `subtasks.html`，用参照选择框在原始对齐标注和按原文还原的分段之间切换。两种参照只有文字不同，画面时刻相同。页面内嵌数据，浏览不需要网络。权重、图像和原始指令只在本地和授权服务器保留。
+
+没有模拟器、显卡或模型基座时，仍可用以下命令生成不含图片的汇总页。第二条需要随实验保留的 0.4 MB 文本分类器权重。运行位置为仓库根目录。文本工具只依赖 Python 标准库。为保证保留每个字符，前一段结尾可能包含空格，原文区间使用从零开始的左闭右开字符下标。
+
+```bash
+python -m scripts.eval.build_review_index --summary-only --root results/dualvln/round3/overview
+python -m scripts.eval.split_instruction --weights results/dualvln/round3/boundary.json \
+  --instruction "Leave the room, turn left and stop at the bathroom entrance." --attach-end
+```
+
+实测返回 `[0, 16)` 和 `[16, 60)` 两段。可另外用 `--outline` 传入一份原始 JSON 字符串数组，让清单参与切点选择。该工具只负责文本，不向机器人发送动作。
+
 ## 用一张照片试验
 
 在 Linux 的研究数据目录运行下列命令。设 `SRC` 为本仓库的绝对路径，`MODEL` 为已下载的 [N1-DualVLN](https://huggingface.co/InternRobotics/InternVLA-N1-DualVLN) 目录。服务器工作目录为 `/root/autodl-tmp/vln`，更新后的源码快照在 `cli_lab_3`。本机适配器在本工作树的 `results/dualvln/round3/`，两地的 `full.pt` 与 `outline.pt` 分别相同。原数据和权重不入 Git。
@@ -57,10 +71,12 @@ python -m scripts.dataset_converters.full_instructions --routes data/r2 \
 python -m scripts.dataset_converters.full_instructions --routes data/r2 \
   --decisions data/g3 --audit data/g3/audit.json --splits test
 
-# 训练两份完整指令的适配器，另复现短目标第二个种子。
+# 训练逐步、起点清单、原文监督起点清单，另复现短目标第二个种子。
 bash "$SRC/scripts/eval/fit_full_route.sh"
 python -u -m scripts.train.train_goal_lora --model "$MODEL" --episodes data/g2/train.full.jsonl \
   --output "$R3/outline.pt" --outline --rank 8 --epochs 2 --lr 5e-5 --seed 42 --log-every 100
+python -u -m scripts.train.train_goal_lora --model "$MODEL" --episodes data/g2/train.full.jsonl \
+  --output "$R3/source_outline.pt" --outline --source-spans --rank 8 --epochs 2 --lr 5e-5 --seed 42 --log-every 100
 bash "$SRC/scripts/eval/repeat_goal.sh" 314
 ```
 
@@ -83,8 +99,28 @@ python -m scripts.eval.outline_diagnostics --model "$MODEL" --adapter "$R3/outli
 python -m scripts.eval.route_boundaries --train data/g2/train.full.jsonl --dev data/g2/dev.full.jsonl \
   --test "${sets[@]}" --stepwise "${preds[@]}" \
   --outline "$R3/outline_eval/0/predictions.jsonl" "$R3/outline_eval/1/predictions.jsonl" \
-  --output "$R3/boundaries.json"
+  --output "$R3/boundaries.json" --export "$R3/boundary.json"
+python -m scripts.eval.outline_diagnostics --model "$MODEL" --adapter "$R3/source_outline.pt" \
+  --episodes "${sets[@]}" --stepwise "${preds[@]}" --vectorized-vision --gray --batch-size 12 \
+  --output "$R3/source_outline_eval"
+python -m scripts.eval.source_retention --test "${sets[@]}" --stepwise "${preds[@]}" \
+  --weights "$R3/boundary.json" --outline "$R3/outline_eval/0/predictions.jsonl" "$R3/outline_eval/1/predictions.jsonl" \
+  --replacement "$R3/source_outline_eval/0/predictions.jsonl" "$R3/source_outline_eval/1/predictions.jsonl" \
+  --output "$R3/retention.json"
+python -m scripts.eval.export_decompositions --root "$R3" --datasets data \
+  --boundary-model "$R3/boundary.json" --replacement "$R3/source_outline_eval" --output "$R3/subtasks.html"
 ```
+
+原文监督只改目标序列，仍使用原版 N1 提示和 160 个生成 token。文本模型在本地 scikit-learn 1.2.2 上额外导出，训练和开发集的切点都和 scikit-learn 一致。两组留出报告与先前脚本完全相同。图像权重和原文切分器联合使用的示例为
+
+```bash
+python -m scripts.eval.plan_route --model "$MODEL" \
+  --image data/g2/frames/17DRP5sb8fy/2464/000000.png \
+  --instruction "Leave the room, turn left and stop at the bathroom entrance." \
+  --outline-adapter "$R3/source_outline.pt" --boundary-model "$R3/boundary.json" --attach-end
+```
+
+返回的 `outline` 为模型生成的英文清单，`source.spans` 来自输入原句。清单非法时，命令行工具返回 `outline_error` 并提供纯文本的区间建议。接入在线任务时，执行器对非法清单拒绝执行。启动前设置 `INTERNVL_GOAL_OUTLINE` 为完整清单适配器，选择性设置 `INTERNVL_GOAL_BOUNDARIES` 为文本权重。后者也会启用终点动词修正。在线逐步模型则只设 `INTERNVL_GOAL_LORA`，不要与清单同时设置。见[执行入口](../closed_loop_vln.md)。
 
 ## 交互执行
 
@@ -96,7 +132,7 @@ export INTERNVL_ATTN_IMPLEMENTATION=sdpa INTERNVL_VECTORIZED_VISION=1
 export INTERNVL_S1_FAST_PATH=1 INTERNVL_S1_RGB_GRAPH=1 INTERNVL_S1_CUDA_GRAPH=1
 export INTERNVL_S1_EULER_STEPS=4 INTERNVL_S1_NOISE=shared INTERNVL_PREPROCESS_CACHE=1
 export INTERNVL_QUERY_ORDER=prefill
-unset INTERNVL_GOAL_MODEL INTERNVL_GOAL_LORA INTERNVL_GOAL_OUTLINE INTERNVL_VERIFY_GOAL_DONE
+unset INTERNVL_GOAL_MODEL INTERNVL_GOAL_LORA INTERNVL_GOAL_OUTLINE INTERNVL_GOAL_BOUNDARIES INTERNVL_VERIFY_GOAL_DONE
 unset INTERNVL_TRAJECTORY_CONFIG INTERNVL_PLANNING_MEMORY_ADAPTER INTERNVL_VISUAL_HISTORY_MODE
 unset INTERNVL_MEMORY_ISOLATE INTERNVL_MEMORY_GAIN INTERNVL_ENABLE_ANCHOR_PREFIX_CACHE
 unset INTERNVL_ANSWER_CACHE
@@ -121,3 +157,124 @@ env -u INTERNVL_PREPROCESS_CACHE python -u -m scripts.eval.run_interactive --dat
 ```
 
 交互脚本从单条指令开始。每个回合完成后落盘，`--resume` 在配置、权重、任务和样本顺序核对一致时才跳过已完成记录。若生成器版本、模型内容或底层库变了，使用新目录重新评测。旧版日志只保留前 9 个轨迹点，新版另外保存完整轨迹，两版都可按相同短前缀复核。
+
+### 第二批与长路线
+
+下列命令接在上面的 Bash 进程中。首轮和第二轮的清单只按场景内的哈希顺序取样。长路线另用新的最小距离门槛，此时 `--limit` 作用于剔除前 12 条并按距离过滤后的样本。原地和前进控制不使用模型。
+
+```bash
+"${r2r[@]}" "${next[@]}" "${arms[@]}" --output "$R3/ce_extra"
+INTERNVL_QUERY_ORDER=answer_first \
+  "${r2r[@]}" "${next[@]}" --arms direct lora --output "$R3/ce_extra_answer"
+python -m scripts.eval.query_order_audit --root "$R3" --output "$R3/order_audit.json"
+
+sim=(python -m scripts.eval.run_interactive --episodes data/n1/val_unseen.json.gz --root data/n1 --dataset r2r)
+"${sim[@]}" --arms stationary forward --resume --output "$R3/ce_priors"
+long=(--after-rank 12 --min-start-m 10 --limit 5)
+"${sim[@]}" "${long[@]}" --arms stationary --resume --output "$R3/ce_distant_prior"
+INTERNVL_QUERY_ORDER=answer_first \
+  "${r2r[@]}" "${long[@]}" --arms direct --capture-stride 4 --output "$R3/ce_distant"
+INTERNVL_QUERY_ORDER=answer_first INTERNVL_VISUAL_HISTORY_MODE=coverage_start \
+  "${r2r[@]}" "${long[@]}" --arms direct --capture-stride 4 --output "$R3/ce_distant_mem"
+
+gs=(python -m scripts.eval.run_interactive --dataset gs --root data/gs --episodes data/gs/val.json.gz --resume)
+"${gs[@]}" --arms stationary forward --keep-near --output "$R3/gs_prior"
+"${gs[@]}" --arms stationary forward meters metric_text --output "$R3/gs_far"
+python -m scripts.eval.gs_instruction_controls --reference "$R3/gs_far/metric_text" \
+  --output "$R3/gs_controls" --resume
+"${gs[@]}" --model "$MODEL" --adapter "$R3/full.pt" --limit 5 --capture-stride 8 \
+  --arms direct lora sentence --output "$R3/gs_main"
+```
+
+### 受阻后的单次恢复
+
+两种恢复均使用固定的直接执行日志并校验共同的前缀。涉及重新渲染的新动作必须使用原模型和模拟器。恢复组刻意保持最初约定的 `outline.pt`，训练时保留原文的新权重另列评测。
+
+```bash
+python -m scripts.eval.route_progress --train data/g2/train.full.jsonl --test "${sets[@]}" \
+  --routes data/r2 --output "$R3/progress.json"
+contact=(python -u -m scripts.eval.recover_contact --model "$MODEL" --episodes data/n1/val_unseen.json.gz
+         --root data/n1 --progress "$R3/progress.json" --outline-adapter "$R3/outline.pt" --resume)
+INTERNVL_QUERY_ORDER=answer_first "${contact[@]}" --limit 6 \
+  --direct "$R3/ce_answer/direct" --output "$R3/ce_contact"
+INTERNVL_QUERY_ORDER=answer_first "${contact[@]}" --skip 6 --limit 12 \
+  --direct "$R3/ce_extra_answer/direct" --output "$R3/ce_extra_contact"
+```
+
+### 原始子句复核
+
+用作者发布的 [Fine-Grained R2R](https://github.com/YicongHong/Fine-Grained-R2R) 的验证文件。推理时只需要模拟器起点和英文文字。标签文件由评分脚本单独读取。评分锁定这次[预先指定的样本和文件散列](fgr_transfer_plan.md)，包括两份 LoRA、文本分类器和任务清单。复训权重不同则需要明示新版本，不能把该结果冒充锁定的复核。
+
+```bash
+python -m scripts.eval.capture_route_starts --episodes data/n1/val_unseen.json.gz --root data/n1 \
+  --output "$R3/ce_starts"
+python -u -m scripts.eval.predict_start_outlines --model "$MODEL" --original "$R3/outline.pt" \
+  --source "$R3/source_outline.pt" --starts "$R3/ce_starts/starts.jsonl" \
+  --output "$R3/ce_predict" --batch-size 24 --resume
+python -m scripts.eval.score_clause_transfer --episodes data/n1/val_unseen.json.gz \
+  --starts "$R3/ce_starts/starts.jsonl" --clauses data/iros/FGR2R_val_unseen.json \
+  --weights "$R3/boundary.json" --predictions "$R3/ce_predict" \
+  --exclude "$R3/ce_main/direct" "$R3/ce_extra/direct" "$R3/ce_distant_prior/stationary" \
+  --output "$R3/transfer.json"
+```
+
+## 历史选择、轨迹和频率
+
+`sets` 沿用上面的两份完整留出指令清单。使用[之前的轨迹回放](protocol.md)中保存的增量。第一组是开发集，只用于检查。三组评价输出按首批、独立场景、首批换种子的顺序保存。保留 4 动作的配置见 [nextdit_preserve_block.json](../../scripts/eval/configs/nextdit_preserve_block.json)。
+
+```bash
+for tag in g2 g3; do
+  for mode in landmark coverage; do
+    python -m scripts.eval.probe_landmarks --mode "$mode" --episodes "data/$tag/test.full.jsonl" \
+      --routes data/r2 --output "$R3/${mode}_${tag}.json"
+  done
+done
+python -m scripts.eval.probe_old_views --episodes "${sets[@]}" --routes data/r2 \
+  --mode coverage --output "$R3/old_views"
+python -m scripts.eval.probe_old_views --episodes "${sets[@]}" --routes data/r2 \
+  --mode coverage_start --output "$R3/start_views"
+python -m scripts.eval.probe_memory_drift --episodes "${sets[@]}" --routes data/r2 --output "$R3/drift"
+recordings=("$OUT/dev4/prefill" "$OUT/t4s/prefill" "$OUT/independent/t4s/prefill" "$OUT/seed314/t4s/prefill")
+python -m scripts.eval.exported_actions --recordings "${recordings[@]}" --output "$R3/actions"
+python -m scripts.eval.benchmark_prefix_spread --recordings "${recordings[@]}" --output "$R3/dispersion.json"
+python -m scripts.eval.handoff_window --recordings "${recordings[@]:1}" --output "$R3/window.json"
+for comparison in restoration handoff; do
+  python -m scripts.eval.exported_actions "--$comparison" --recordings "${recordings[@]:1}" --output "$R3/$comparison"
+  short=${comparison/restoration/restore}
+  python -m scripts.eval.exported_actions "--$comparison" --recordings "${recordings[0]}" --output "$R3/${short}_dev"
+done
+python -m scripts.eval.exported_actions --handoff --recordings "$OUT/t10/prefill" \
+  "$OUT/independent/t10/prefill" "$OUT/seed314/t10/prefill" "$OUT/t4/prefill" "$OUT/t4sa/prefill" \
+  --output "$R3/handoff_noise"
+tags=(dev main held r314)
+for i in 0 1 2 3; do
+  python -m scripts.eval.multiscale_prefix --recordings "${recordings[i]}" --output "$R3/control_${tags[i]}.json"
+done
+bash "$SRC/scripts/eval/measure_dual_stream.sh"
+```
+
+九组流式计时均要求独占同一张卡，输入为 `$OUT/timing/test_warm.jsonl`。每组 15 个 7 秒窗，第一个预热，剩余 14 个匹配。速度、不同图像产生的轨迹数、S2 更新数、相机时间戳到控制结果的年龄分别统计。窗口内的图像按时间到达，动作不改变录像内容。
+
+## 离线重算
+
+至少要有完整的回合 JSON 才能重算指标。录像图片只供可视化和逐帧查重。下面展示重算和导出单组的方式。实际本机原始 R2R 清单在 `results/dualvln/round3/raw`，密集轨迹目录在同级的 `reference`。全部汇总还需要保留早期实验文件，文件路径与校验值见 [recorded_results.json](recorded_results.json) 的 `source_sha256`，不需要启动仿真器。
+
+```bash
+manifest="$SRC/docs/dualvln/report_sources.json"
+python -m scripts.eval.rescore_rollouts --root "$R3" --manifest "$manifest" \
+  --episodes data/n1 --reference-dir R2R_VLNCE_v1-3_preprocessed --only ce_order ce_extra_order
+python -m scripts.eval.export_rollouts direct="$R3/ce_main/direct" answer="$R3/ce_answer/direct" \
+  --limit 6 --output "$R3/ce_order.html"
+python -m scripts.eval.export_rollouts direct="$R3/ce_extra/direct" answer="$R3/ce_extra_answer/direct" \
+  --skip 6 --limit 12 --output "$R3/ce_extra_order.html"
+```
+
+本机从仓库根目录重新生成整个总览时，先确认已保留各项试验文件。以新文件名输出汇总，避免误覆盖随代码发布的聚合报告。
+
+```bash
+r=results/dualvln/round3
+python -m scripts.eval.rescore_rollouts --root "$r" --episodes "$r/raw" --reference-dir "$r/reference"
+python -m scripts.eval.collect_vln_reports --root results/dualvln --manifest docs/dualvln/report_sources.json \
+  --output "$r/verified.json"
+python -m scripts.eval.build_review_index --root "$r" --report "$r/verified.json"
+```

@@ -23,7 +23,7 @@ button[aria-pressed=true],.jump{background:var(--teal);color:#fff;border-color:v
 .jump{display:inline-block;border-radius:8px;padding:8px 14px;text-decoration:none;font-size:14px}
 button:hover,select:hover,.jump:hover{box-shadow:0 0 0 2px #a2d6c9}a:focus-visible,button:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #e09c4f;outline-offset:3px}
 [hidden]{display:none!important}
-#metrics{display:flex;flex-wrap:wrap;gap:5px}.toolbar{margin:18px 0 14px}
+#metrics,#diagnosticChoices{display:flex;flex-wrap:wrap;gap:5px}.toolbar{margin:18px 0 14px}
 #trial{max-width:100%;min-width:min(300px,100%)}#cohort{font-size:14px;color:var(--sub)}
 #sample{margin:4px 0 12px}.scoreboard{padding:6px 0 4px}
 .score{display:grid;grid-template-columns:minmax(140px,1.1fr) minmax(100px,2.2fr) 92px minmax(232px,1.7fr);align-items:center;gap:16px;padding:11px 0;border-top:1px solid var(--line)}
@@ -75,6 +75,11 @@ td,th{padding:6px}footer{font-size:12px}}
 </section>
 <div class="row chapter" id="evidence"><h2>三项能力的独立检查</h2><span class="sub">固定录像与专家路径，单列报告</span></div>
 <div class="grid" id="cards"></div>
+<section id="audit">
+ <div class="row"><h2>进一步核查</h2><div id="diagnosticChoices" role="group" aria-label="核查项目"></div></div>
+ <p class="hint" id="diagnosticNote" aria-live="polite"></p>
+ <div class="scroller" tabindex="0"><table id="diagnosticTable"></table></div>
+</section>
 <section id="review" hidden>
  <h2>从个例回查</h2>
  <p class="sub">下列案例专门展示失去的成功、漏停或到达范围的变化。整体表现以上方全部配对样本为准。</p>
@@ -235,6 +240,26 @@ function evidence(){
  }
  el('foot').textContent=info.summary?'由仓库聚合结果生成，仅含汇总值。':'离线数据。已在导出时核对各组评分文件和所列权重的 SHA-256。'
 }
+function audit(){
+ const tabs=el('diagnosticChoices'),table=el('diagnosticTable')
+ function show(index){
+  const view=info.diagnostics[index]
+  Array.from(tabs.children).forEach((b,i)=>b.setAttribute('aria-pressed',String(i===index)))
+  el('diagnosticNote').textContent=view.note
+  table.setAttribute('aria-label',view.title)
+  table.replaceChildren()
+  const line=add('tr',add('thead',table,''),'')
+  for(const label of view.columns)add('th',line,label).scope='col'
+  const body=add('tbody',table,'')
+  for(const values of view.rows){
+   const row=add('tr',body,'')
+   for(const value of values)add('td',row,value)
+  }
+  table.parentElement.scrollLeft=0
+ }
+ info.diagnostics.forEach((v,index)=>{add('button',tabs,v.title).onclick=()=>show(index)})
+ show(0)
+}
 function openHash(){
  const [key,m]=location.hash.slice(1).split(',')
  if(Object.hasOwn(info.groups,key)){
@@ -246,6 +271,7 @@ function openHash(){
 selector.onchange=()=>draw()
 window.addEventListener('hashchange',openHash)
 evidence()
+audit()
 openHash()
 </script>
 </body>

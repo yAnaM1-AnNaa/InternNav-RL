@@ -115,3 +115,35 @@ def test_unlabeled_history_recall_uses_no_future_and_requires_an_eligible_age():
     assert scores['coverage_anchor']['age1/loose']['ci95'] == [0., 0.]
     with pytest.raises(ValueError):
         retrieve(rgb[:-1], poses)
+
+
+def test_drift_integration_is_causal_and_rigid_step_lengths_are_unchanged():
+    import math
+    from scripts.eval.probe_memory_drift import integrate
+    poses = np.array([[0., 0., 0.], [1., 0., 0.], [2., 0., 0.], [2., 0., math.pi]])
+    result = integrate(poses, 90)
+    np.testing.assert_allclose(result, [[0., 0., 0.], [1., 0., math.pi/2],
+                                        [1., 1., math.pi], [1., 1., math.tau]], atol=1e-12)
+    np.testing.assert_array_equal(result[:3], integrate(poses[:3], 90))
+    np.testing.assert_array_equal(integrate(poses, 0), poses)
+    assert integrate(poses, None) == [None]*4
+    with pytest.raises(ValueError):
+        integrate(poses[:, :2], -2)
+
+
+def test_drift_scores_reference_positions_and_counts_each_probe_once():
+    from scripts.eval.probe_memory_drift import aggregate, retrieve
+    from scripts.eval.probe_old_views import retrieve as previous
+    rng = np.random.default_rng(19)
+    frames = rng.integers(0, 256, size=(73, 12, 16, 3), dtype=np.uint8)
+    poses = np.column_stack([np.arange(73)*.1, np.zeros(73), np.arange(73)*.05])
+    rows = retrieve(frames, poses)
+    earlier = previous(frames, poses, candidate='coverage_start')
+    for field, item in rows.items():
+        for i, tag in enumerate(('bounded', 'coverage_start')):
+            expected = np.mean([v[tag][field] for v in earlier if field in v[tag]])
+            assert item['means'][i] == pytest.approx(expected, abs=1e-7)
+    scores = aggregate([dict(scene='x', metrics=rows), dict(scene='y', metrics=rows)])
+    assert scores['age64/nominal']['probes'] == 4
+    assert scores['age64/nominal']['scenes'] == 2
+    assert rows['age64/nominal']['count'] == 2

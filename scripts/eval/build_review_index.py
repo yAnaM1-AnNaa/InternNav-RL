@@ -126,11 +126,70 @@ def offline_checks(records):
     return dict(tasks=tasks, memory=memory, motion=motion)
 
 
+def audit_tables(records):
+    """Small, explicitly labelled contrasts. Keep each unit and cohort visible."""
+    extra = records['additional']
+    output = []
+
+    def table(title, note, cols, rows):
+        if not rows or any(len(r) != len(cols) for r in rows):
+            raise ValueError('Empty or incomplete comparison')
+        output.append(dict(title=title, note=note, columns=cols, rows=rows))
+
+    def pct(v):
+        return f'{100*v:.2f}%'
+
+    def diff(item, scale=100, key='delta'):
+        low, high = item['ci95']
+        return f"{scale*item[key]:+.2f} [{scale*low:+.2f}, {scale*high:+.2f}]"
+
+    rows = []
+    for i, group in enumerate(extra['source_retention']['test'], 2):
+        pair = group['paired']['trained_attach_minus_lexical_attach']['source_exact']
+        counts = group['counts']
+        rows.append([f'G{i}', group['instructions'], pct(group['route_macro']['lexical_attach']['source_exact']),
+                     pct(group['route_macro']['trained_attach']['source_exact']), diff(pair),
+                     f"{counts['outline']['end_lost']} → {counts['trained']['end_lost']} / {counts['trained']['end_present']}"])
+    table('原文拆分', '保持原文的派生参考。比较文本分类器和原文监督 LoRA 辅助切分，均保留终点动词。最后一列单独检查原始生成清单，未做原文回填。',
+          ['组别', '指令', '文本完全匹配', '辅助完全匹配', '百分点差 [95% 区间]', '终点词遗漏，旧 → 新'], rows)
+    if 'drift' in extra:
+        rows = []
+        for label, metric in [('远期覆盖', 'age64/nominal'), ('全历史覆盖', 'age1/nominal'), ('远期灰度误差', 'age64/l1')]:
+            for i, group in enumerate(extra['drift']['groups'], 2):
+                row = group[metric]
+                display = '{:.4f}'.format if metric.endswith('l1') else pct
+                rows.append([f'G{i} · {label}', row['probes'], *[display(row['means'][key]) for key in
+                              ('bounded', 'exact', 'drift2', 'drift5', 'appearance')]])
+        table('记忆与里程误差', '远期指至少 64 帧以前。位置覆盖率越高越好，灰度误差越小越好。每米累积角度误差，取正负方向的平均。无位姿时仅用外观选择。评分使用原始位姿。',
+              ['组别', '查询', '原记忆', '保留起点', '±2° / m', '±5° / m', '无位姿'], rows)
+    rows = []
+    for label, group in zip(('7 / 42', '5 / 314', '7 / 314'), extra['handoff_windows']['groups'], strict=True):
+        stats = group['summary']
+        row = [label, group['counts']['matched']]
+        for metric in ('seam_t', 'seam_next', 'seam_last'):
+            row.append(f"{1000*stats[metric]['paired']['now_minus_center']['difference']:+.2f}")
+        for metric in ('seam_mean', 'expert_mean'):
+            row.append(diff(stats[metric]['paired']['now_minus_late'], 1000, 'difference'))
+        rows.append(row)
+    table('路点交接', '单位为 mm，越低越好。前三项为换计划时立刻修正相对未平滑中心的交接距离差。最后两项与推迟一帧修正比较。两种干预都只修改一帧。',
+          ['场景 / 种子', '窗口', '当帧', '随后第 1 帧', '第 2 帧', '三次平均差 [95% 区间]', '专家差 [95% 区间]'], rows)
+    item = extra['gs_instruction_controls']['all']
+    rows = []
+    for key, name in [('correct', '正确文本'), ('other', '同场景其他文本'), ('mirror', '左右转对换'), ('side', '起始朝向 ±90°')]:
+        v = item['macro'][key]
+        rows.append([name, pct(v['success']), pct(v['strict_1m']), f"{v['spl']:.3f}", pct(v['oracle_success']),
+                     f"{v['ne_m']:.2f}"])
+    table('无图像控制', f"Habitat-GS 的 {item['starts']} 个起点。穷举同场景的 {item['pairs']:,} 种指令错配。"
+          "只使用米数和转向规则。转动起始朝向后，文字原先假定的起步方向已改变。",
+          ['条件', '3 m 成功', '1 m 成功', 'SPL', '曾到达', '终点距离，m'], rows)
+    return output
+
+
 def build(root, manifest, report_path, *, summary_only=False):
     plan = json.loads(manifest.read_bytes())
     records = json.loads(report_path.read_bytes())
     groups = comparisons(plan, records, root, summary_only)
-    data = dict(groups=groups, replay=offline_checks(records), summary=summary_only)
+    data = dict(groups=groups, replay=offline_checks(records), diagnostics=audit_tables(records), summary=summary_only)
     if not summary_only:
         data['subtasks'] = (root/'subtasks.html').is_file()
         data['weights'] = {}

@@ -11,7 +11,8 @@
     "order_audit": "order_audit",
     "dispersion": "dispersion",
     "handoff_windows": "window",
-    "gs_instruction_controls": "gs_controls/summary"
+    "gs_instruction_controls": "gs_controls/summary",
+    "drift": "drift/summary"
   },
   "weights": [
     "round3/outline.pt",
