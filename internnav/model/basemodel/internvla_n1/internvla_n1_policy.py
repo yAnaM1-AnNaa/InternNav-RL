@@ -108,7 +108,9 @@ class InternVLAN1Net(PreTrainedModel):
             self._s2_input_frames = []
             if self._anchor_prefix_cache is not None:
                 self._anchor_prefix_cache = AnchorPrefixCache()
-            if not preserve_memory:
+            if preserve_memory:
+                self._visual_history.subtask_boundary()
+            else:
                 if self._planning_memory is not None:
                     self._planning_memory.reset()
                 self._visual_history = VisualHistory()
@@ -129,7 +131,7 @@ class InternVLAN1Net(PreTrainedModel):
             if not look_down:
                 image = image.resize((self.resize_w, self.resize_h))
                 self.episode_idx += 1
-            frame = self._visual_history.capture(image, look_down=look_down)
+            frame = self._visual_history.capture(image, look_down=look_down, pose=pose)
             if self._planning_memory is not None:
                 self._planning_memory.observe(frame.frame_id, pose)
             return frame

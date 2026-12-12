@@ -178,6 +178,10 @@ class InternVLAN1Agent(Agent):
         if self.should_infer_s2(mode):
             # Reserve the frame before another observation can enter the timeline.
             frame = self.policy.capture_s2_frame(rgb, pose=pose)
+            history = getattr(self.policy, '_visual_history', None)
+            if history is not None and history.landmarks is not None:
+                with self.policy._history_lock:
+                    history.reserve(frame, self.policy.num_history)
             submitted = self._planner.submit(
                 self._infer_plan, rgb.copy(), depth.copy(), pose, instruction, self.episode_step, frame,
                 source_tick=self.episode_step, captured_at=captured_at,

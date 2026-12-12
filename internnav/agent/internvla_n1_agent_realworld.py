@@ -144,7 +144,9 @@ class InternVLAN1AsyncAgent:
         self.past_key_values = None
         if self._anchor_prefix_cache is not None:
             self._anchor_prefix_cache = AnchorPrefixCache()
-        if not preserve_memory:
+        if preserve_memory:
+            self._visual_history.subtask_boundary()
+        else:
             if self._planning_memory is not None:
                 self._planning_memory.reset()
             self._visual_history = VisualHistory()
@@ -178,7 +180,7 @@ class InternVLAN1AsyncAgent:
             if not look_down:
                 image = image.resize((self.resize_w, self.resize_h))
                 self.episode_idx += 1
-            frame = self._visual_history.capture(image, look_down=look_down)
+            frame = self._visual_history.capture(image, look_down=look_down, pose=pose)
             if self._planning_memory is not None:
                 self._planning_memory.observe(frame.frame_id, pose)
             return frame
@@ -224,6 +226,9 @@ class InternVLAN1AsyncAgent:
     def _submit_plan(self, rgb, depth, pose, instruction, intrinsic, look_down, tick, captured_at):
         # Reserve the frame before another observation can enter the timeline.
         frame = self._capture_s2_frame(rgb, look_down, pose=pose)
+        if self._visual_history.landmarks is not None:
+            with self._history_lock:
+                self._visual_history.reserve(frame, self.num_history)
         submitted = self._planner.submit(
             self._infer_plan, rgb.copy(), depth.copy(), copy.deepcopy(pose), instruction,
             copy.deepcopy(intrinsic), look_down, frame, source_tick=tick, captured_at=captured_at,

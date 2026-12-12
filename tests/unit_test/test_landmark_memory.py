@@ -1,0 +1,83 @@
+"""Selection must be bounded, chronological, causal and robust to absent odometry."""
+from dataclasses import replace
+
+import numpy as np
+import pytest
+from PIL import Image
+
+from internnav.model.utils.landmark_memory import LandmarkMemory
+from internnav.model.utils.visual_history import VisualHistory
+from scripts.eval.probe_landmarks import probe, summarize
+
+
+@pytest.fixture(params=['landmark', 'coverage'])
+def memory(monkeypatch, request):
+    monkeypatch.setenv('INTERNVL_VISUAL_HISTORY_MODE', request.param)
+    return VisualHistory()
+
+
+def test_bounded_history_preserves_boundary_and_anchor(memory):
+    rgb = Image.new('RGB', (10, 10))
+    for i in range(120):
+        memory.capture(rgb, pose=(i, 0., 0.))
+        if i in (10, 25, 40, 55, 70):
+            memory.subtask_boundary()
+            memory.subtask_boundary()
+    anchor = memory.capture(rgb, look_down=True)
+    memory.set_anchor(anchor)
+    for i in range(120, 505):
+        item = memory.capture(rgb, pose=(i, 0., np.pi))
+    selected = memory.select(item, 12)
+    keys = [x.frame_id for x in selected]
+    assert sorted(set(keys)) == keys
+    assert len(keys) == 5 and 70 in keys and item.frame_id-1 in keys
+    assert anchor.frame_id in keys and item.frame_id not in keys
+    assert len(memory.landmarks.views) == 24 and sum(memory.landmarks.mass) == 505
+    assert len(memory._recent) == 2 and not memory._archive
+    assert memory.landmarks.boundaries == [40, 55, 70]
+    assert memory.select(item, 0) == [anchor]
+    memory.subtask_boundary()
+    assert memory.anchor is None and memory.landmarks.boundaries[-1] == item.frame_id
+
+
+def test_snapshot_ignores_late_observations_and_evictions(memory):
+    for i in range(82):
+        frame = memory.capture(None, pose=(i/20, -i/20, 0))
+    expected = [f.frame_id for f in memory.select(frame, 5)]
+    memory.reserve(frame, 5)
+    for i in range(200):
+        memory.capture(None, pose=(20+i/10, 0., 1.2))
+    assert [f.frame_id for f in memory.select(frame, 5)] == expected
+    assert memory._reservation is None
+
+
+def test_anchor_release_empty_history_bad_pose_and_wrap(memory):
+    memory.subtask_boundary()
+    down = memory.capture(None, look_down=True)
+    assert memory.select(down, 5) == []
+    memory.set_anchor(down)
+    for pose in (None, (1.,), object(), [0, 0, np.nan], (0, 0, 0)):
+        current = memory.capture(None, pose=pose)
+    assert [f.frame_id for f in memory.select(current, 5)] == list(range(5))
+    assert [f.frame_id for f in memory.select(current, 0)] == [0]
+    assert not memory.landmarks.views[3].usable_pose
+    assert memory.landmarks.views[4].usable_pose
+    assert memory.select(replace(current, frame_id=0), 5) == []
+
+
+def test_capacity_and_probe():
+    with pytest.raises(ValueError):
+        LandmarkMemory(5)
+    rgb = np.full((54, 6, 6, 3), 1, dtype=np.uint8)
+    poses = np.zeros((len(rgb), 3))
+    poses[::2, 2] = 2*np.pi
+    result = probe(rgb, poses, {5, 14}, stride=5, mode='coverage')
+    assert result['final_stored']['coverage'] == 24
+    for sample in result['probes']:
+        assert sample['coverage']['last_boundary'] == 1
+        assert sample['coverage']['pose_coverage'] == 1
+        assert sample['coverage']['nearest_l1'] == 0
+    stats = summarize([dict(scene='a', **result)], mode='coverage')
+    assert stats['last_boundary']['coverage'] == 1
+    with pytest.raises(ValueError):
+        probe(rgb[:-1], poses, set())

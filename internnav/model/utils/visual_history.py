@@ -23,25 +23,45 @@ class VisualHistory:
 
     def __init__(self):
         mode = os.getenv('INTERNVL_VISUAL_HISTORY_MODE', 'bounded')
-        if mode not in ('bounded', 'uniform'):
-            raise ValueError('INTERNVL_VISUAL_HISTORY_MODE must be bounded or uniform')
-        self._bounded = mode == 'bounded'
+        if mode not in ('bounded', 'uniform', 'landmark', 'coverage'):
+            raise ValueError('INTERNVL_VISUAL_HISTORY_MODE must be bounded, uniform, landmark or coverage')
+        self._bounded = mode != 'uniform'
+        self.landmarks = None
+        if mode in ('landmark', 'coverage'):
+            from .landmark_memory import LandmarkMemory
+            self.landmarks = LandmarkMemory(coverage=mode == 'coverage')
         self._recent = deque() if self._bounded else []
         self._archive = []
         self._archive_stride = 1
         self._history_size = 0
         self._next_frame_id = 0
         self.anchor = None
+        self._reservation = None
 
-    def capture(self, image, *, look_down=False):
+    def capture(self, image, *, look_down=False, pose=None):
         frame = VisualFrame(self._next_frame_id, image, self._history_size, look_down)
         self._next_frame_id += 1
         if not look_down:
             self._history_size += 1
             self._recent.append(frame)
-            if self._bounded and len(self._recent) > self._RECENT_LIMIT:
+            if self.landmarks is not None:
+                self.landmarks.add(frame, pose)
+                if len(self._recent) > 2:
+                    self._recent.popleft()
+            elif self._bounded and len(self._recent) > self._RECENT_LIMIT:
                 self._archive_frame(self._recent.popleft())
         return frame
+
+    def subtask_boundary(self):
+        if self.landmarks is not None:
+            self.landmarks.boundary()
+            self.anchor = None
+            self._reservation = None
+
+    def reserve(self, frame, count):
+        """Freeze the one outstanding S2 job's choices before newer observations can evict them."""
+        if self.landmarks is not None and not frame.look_down:
+            self._reservation = (frame.frame_id, count, self.landmarks.select(frame, self.anchor, count))
 
     def _archive_frame(self, frame):
         # Keep the last frame in each interval. Doubling its size reuses the
@@ -59,6 +79,12 @@ class VisualHistory:
     def select(self, current, num_history):
         """Return historical frames in capture order, excluding the current frame."""
         anchor = self.anchor
+        if self.landmarks is not None:
+            if self._reservation is not None and self._reservation[:2] == (current.frame_id, num_history):
+                _, _, result = self._reservation
+                self._reservation = None
+                return result
+            return self.landmarks.select(current, anchor, num_history)
         if anchor is None or anchor.frame_id >= current.frame_id:
             start = 0
             history = []
