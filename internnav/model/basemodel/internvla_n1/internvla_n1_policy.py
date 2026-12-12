@@ -48,6 +48,8 @@ class InternVLAN1Net(PreTrainedModel):
         self.processor = AutoProcessor.from_pretrained(self.model_config.model_path)
         self.processor.tokenizer = self.tokenizer
         self.processor.tokenizer.padding_side = 'left'
+        from internnav.model.basemodel.internvla_n1.frame_preprocessing import for_s2
+        self._history_processor = for_s2(self.processor)
 
         self.init_prompts()
 
@@ -115,6 +117,8 @@ class InternVLAN1Net(PreTrainedModel):
                     self._planning_memory.reset()
                 self._visual_history = VisualHistory()
                 self._frame_embedding_cache = FrameEmbeddingCache()
+                if getattr(self, '_history_processor', None) is not None:
+                    self._history_processor.image_processor.clear()
                 self.episode_idx = 0
 
     def parse_actions(self, output):
@@ -187,7 +191,8 @@ class InternVLAN1Net(PreTrainedModel):
 
         text = self.processor.apply_chat_template(self.conversation_history, tokenize=False, add_generation_prompt=True)
 
-        inputs = self.processor(text=[text], images=self.input_images, return_tensors="pt").to(self.device)
+        processor = getattr(self, '_history_processor', None) or self.processor
+        inputs = processor(text=[text], images=self.input_images, return_tensors="pt").to(self.device)
 
         return inputs
 

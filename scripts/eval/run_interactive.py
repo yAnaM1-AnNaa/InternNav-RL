@@ -30,7 +30,10 @@ def flags():
     keys = ('ATTN_IMPLEMENTATION', 'VECTORIZED_VISION', 'VISUAL_HISTORY_MODE',
             'S1_NOISE', 'S1_EULER_STEPS', 'S1_FAST_PATH', 'S1_CUDA_GRAPH', 'S1_RGB_GRAPH',
             'QUERY_ORDER', 'VERIFY_GOAL_DONE', 'MEMORY_ISOLATE', 'MEMORY_GAIN')
-    return {k: os.getenv('INTERNVL_' + k) for k in keys}
+    values = {k: os.getenv('INTERNVL_' + k) for k in keys}
+    if os.getenv('INTERNVL_PREPROCESS_CACHE'):
+        values['PREPROCESS_CACHE'] = os.environ['INTERNVL_PREPROCESS_CACHE']
+    return values
 
 
 def config(args, budget):

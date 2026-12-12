@@ -72,6 +72,8 @@ class InternVLAN1AsyncAgent:
 
         self.processor = AutoProcessor.from_pretrained(args.model_path)
         self.processor.tokenizer.padding_side = 'left'
+        from internnav.model.basemodel.internvla_n1.frame_preprocessing import for_s2
+        self._history_processor = for_s2(self.processor)
 
         self.resize_w = args.resize_w
         self.resize_h = args.resize_h
@@ -151,6 +153,8 @@ class InternVLAN1AsyncAgent:
                 self._planning_memory.reset()
             self._visual_history = VisualHistory()
             self._frame_embedding_cache = FrameEmbeddingCache()
+            if getattr(self, '_history_processor', None) is not None:
+                self._history_processor.image_processor.clear()
             self.episode_idx = 0
 
         self.output_action = None
@@ -368,7 +372,8 @@ class InternVLAN1AsyncAgent:
 
         text = self.processor.apply_chat_template(self.conversation_history, tokenize=False, add_generation_prompt=True)
 
-        inputs = self.processor(text=[text], images=self.input_images, return_tensors="pt").to(self.device)
+        processor = getattr(self, '_history_processor', None) or self.processor
+        inputs = processor(text=[text], images=self.input_images, return_tensors="pt").to(self.device)
         return inputs, frame.history_index + (not frame.look_down)
 
     def step_s2(self, rgb, depth, pose, instruction, intrinsic, look_down=False, *, frame=None):
