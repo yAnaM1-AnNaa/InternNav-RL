@@ -17,6 +17,10 @@ class OutlineLoRA(GoalLoRA):
 OUTLINE_TOKENS = 160
 
 
+class InvalidOutline(ValueError):
+    """Generation completed but did not return a valid route."""
+
+
 def parse_outline(text):
     """Accept an entire bounded list. Never execute a partial or malformed answer."""
     if not isinstance(text, str) or not 1 <= len(text) <= 2048:
@@ -81,4 +85,7 @@ class OutlinePlanner:
         batch = encode_outline(self.processor, instruction, Image.fromarray(rgb), self.model.device)
         with GoalLoRA.activate(self.adapter):
             text, = decode_outlines(self.model, self.processor, batch)
-        return parse_outline(text)
+        try:
+            return parse_outline(text)
+        except ValueError as exc:
+            raise InvalidOutline('Invalid outline generated') from exc

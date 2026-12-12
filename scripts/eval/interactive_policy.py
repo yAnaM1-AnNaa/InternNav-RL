@@ -145,10 +145,12 @@ class Hierarchy:
         self.nav = nav
         self.arm = arm
         self.planner = planner
-        if arm not in ('direct', 'guide', 'sentence', 'lora', 'history_free'):
+        if arm not in ('direct', 'guide', 'sentence', 'lora', 'history_free', 'outline', 'rewrite'):
             raise ValueError(f'Unknown arm {arm}')
         if arm in ('lora', 'history_free') and planner is None:
             raise ValueError('LoRA arm requires a planner')
+        if arm in ('outline', 'rewrite') and getattr(planner, 'uses_outline', False) is not True:
+            raise ValueError('Select a route-outline planner for this arm')
 
     def reset(self, instruction, seed, *, guide=''):
         self.nav.reset(seed)
@@ -175,6 +177,17 @@ class Hierarchy:
     def act(self, obs, down_view):
         task = self.task
         info = {}
+        if self.arm == 'rewrite' and not task.completed and task.mode != 'direct':
+            from internnav.model.utils.route_outline import InvalidOutline
+            start = time.monotonic()
+            try:
+                outline = self.planner.outline(task.goal, obs.rgb)
+            except InvalidOutline:
+                return 'invalid_plan', dict(outline_error=True)
+            info['outline'] = outline
+            info['outline_ms'] = (time.monotonic()-start)*1000
+            self.task = task = GoalTask('simulation', dict(goal=' '.join(outline), total_time=10_000),
+                                        mode='direct')
         feedback = obs.collided if self.previous == 'move_forward' else None
         if feedback is not None:
             self.stalls = self.stalls+1 if feedback else 0
@@ -185,7 +198,7 @@ class Hierarchy:
         while not task.completed:
             if task.needs_plan:
                 start = time.monotonic()
-                planner = self.planner if self.arm == 'lora' else self.propose
+                planner = self.planner if self.arm in ('lora', 'outline') else self.propose
                 task.plan(planner, obs.rgb, clock=lambda: obs.index)
                 info.setdefault('plans', []).append(dict(
                     answer=task.active or task.status, ms=(time.monotonic()-start)*1000,
@@ -193,6 +206,11 @@ class Hierarchy:
                 ))
                 if task.completion_checks:
                     info['plans'][-1]['completion'] = task.completion_checks[-1]
+                if task.outline and not task.history:
+                    info['outline'] = list(task.outline)
+                    info['outline_ms'] = info['plans'][-1]['ms']
+                elif self.arm == 'outline' and task.status == 'invalid_plan' and not task.outline:
+                    info['outline_error'] = True
                 if task.completed:
                     break
                 if task.history:

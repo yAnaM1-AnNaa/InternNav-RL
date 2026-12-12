@@ -5,6 +5,64 @@ import pytest
 import torch
 
 from scripts.eval.outline_diagnostics import commands, decode, evaluate
+from internnav.model.utils.goal_planner import GoalTask
+from internnav.model.utils.route_outline import InvalidOutline
+
+
+def test_outline_execution_is_local_to_each_task_and_requires_explicit_stops():
+    calls = []
+
+    def outline(goal, rgb):
+        calls.append((goal, rgb))
+        return [goal, 'Stop at the window.']
+
+    planner = SimpleNamespace(uses_outline=True, outline=outline)
+    a, b = [GoalTask('simulation', dict(goal=g, step_time=8), mode='closed_loop')
+            for g in ('Exit room.', 'Go right.')]
+    for i, task in enumerate((a, b)):
+        task.plan(planner, i, clock=lambda: 0)
+        assert task.active == task.goal
+    assert a.update(2, stopped=True)
+    a.plan(planner, 10, clock=lambda: 3)
+    assert a.active == 'Stop at the window.' and not a.completed
+    assert a.update(4, stopped=True)
+    a.plan(planner, 11, clock=lambda: 5)
+    assert a.status == 'declared_done' and a.report()['outline'] == ['Exit room.', 'Stop at the window.']
+    assert b.update(8)
+    b.plan(planner, 12, clock=lambda: 9)
+    assert b.status == 'blocked' and b.history[0]['outcome'] == 'step_timeout'
+    assert calls == [('Exit room.', 0), ('Go right.', 1)]
+    a.reset(50)
+    assert a.outline is None
+    a.plan(planner, 30, clock=lambda: 51)
+    assert calls[-1] == ('Exit room.', 30)
+
+
+@pytest.mark.parametrize('arm', ['outline', 'rewrite'])
+def test_outline_navigation_and_invalid_format(arm):
+    from scripts.eval.interactive_policy import Hierarchy
+    from scripts.eval.interactive_vln import Observation
+    instructions = []
+
+    def move(obs, text, view, info):
+        instructions.append(text)
+        return 'stop'
+
+    def bad(goal, rgb):
+        raise InvalidOutline('Fail early')
+
+    nav = SimpleNamespace(reset=lambda seed: None, new_step=lambda: None, move=move)
+    planner = SimpleNamespace(uses_outline=True, outline=lambda goal, rgb: ['Turn right.', 'Go upstairs.'])
+    policy = Hierarchy(nav, arm, planner)
+    obs = Observation(None, (0., 0., 0.), 0, False, 0.)
+    policy.reset('Visit the library.', 42)
+    action, info = policy.act(obs, None)
+    assert action == 'done' and info['outline'] == ['Turn right.', 'Go upstairs.']
+    assert instructions == (['Turn right.', 'Go upstairs.'] if arm == 'outline' else ['Turn right. Go upstairs.'])
+    planner.outline = bad
+    policy.reset('Visit the library.', 42)
+    action, info = policy.act(obs, None)
+    assert action == 'invalid_plan' and info['outline_error']
 
 
 def test_outline_end_is_format_success_not_endpoint_success():

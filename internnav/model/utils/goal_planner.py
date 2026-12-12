@@ -84,6 +84,13 @@ class GoalPlanner:
             policy = getattr(agent, 'policy', agent)
             self.model, self.processor = policy.model, policy.processor
         weights = os.getenv('INTERNVL_GOAL_LORA')
+        outline = os.getenv('INTERNVL_GOAL_OUTLINE')
+        self.uses_outline = bool(outline)
+        if self.uses_outline:
+            from .route_outline import OutlinePlanner
+            if weights or os.getenv('INTERNVL_VERIFY_GOAL_DONE', '0') != '0':
+                raise ValueError('An outline uses a separate checkpoint and explicit local stops')
+            self.outline = OutlinePlanner(self, outline)
         self.adapter = GoalLoRA.load(self.model, weights) if weights else None
         mode = os.getenv('INTERNVL_VERIFY_GOAL_DONE', '0')
         if mode not in ('0', '1', 'gray', 'previous'):
@@ -94,6 +101,8 @@ class GoalPlanner:
 
     @torch.no_grad()
     def __call__(self, goal, history, rgb, *, previous_rgb=None):
+        if getattr(self, 'uses_outline', False) is True:
+            raise ValueError('An outline belongs to one GoalTask and must be planned through that task')
         batch = encode_goal(self.processor, goal, history, Image.fromarray(rgb), self.model.device)
         self.last_evidence = None
         with GoalLoRA.activate(self.adapter):
@@ -141,6 +150,7 @@ class GoalTask:
         self.deadline = now + self.total
         self.step_deadline = None
         self.history = []
+        self.outline = None
         self.step_outcomes = {}
         self.status = 'running'
         self.active = None
@@ -195,7 +205,10 @@ class GoalTask:
         # The planner can be shared across environments. Keep visual state per task.
         use_previous = getattr(planner, 'previous_control', False) is True
         kwargs = {'previous_rgb': self._attempt_start} if use_previous else {}
-        answer = planner(self.goal, self.history[-8:], rgb, **kwargs)
+        if getattr(planner, 'uses_outline', False) is True:
+            answer = self._outline_answer(planner, rgb)
+        else:
+            answer = planner(self.goal, self.history[-8:], rgb, **kwargs)
         check = getattr(planner, 'last_evidence', None)
         if isinstance(check, dict):
             self.completion_checks.append(dict(check))
@@ -226,7 +239,23 @@ class GoalTask:
         self.step_deadline = min(self.deadline, now + self.budget)
         self.step_outcomes[str(len(self.history) + 1)] = 'pending'
 
+    def _outline_answer(self, planner, rgb):
+        # The planner can be shared by many environments. The list must never be shared.
+        if self.outline is None:
+            from .route_outline import InvalidOutline
+            try:
+                self.outline = tuple(planner.outline(self.goal, rgb))
+            except InvalidOutline:
+                return 'INVALID'
+            if not self.outline:
+                return 'INVALID'
+        if self.history and self.history[-1]['outcome'] != 'stop':
+            return 'BLOCKED'
+        index = len(self.history)
+        return 'DONE' if index == len(self.outline) else 'NEXT ' + self.outline[index]
+
     def report(self):
         return dict(goal=self.goal, goal_mode=self.mode, goal_status=self.status, attempts=self.history.copy(),
                     step_outcomes=self.step_outcomes.copy(), planning_ms=self.planning_ms.copy(),
+                    **({'outline': list(self.outline)} if self.outline else {}),
                     **({'completion_checks': self.completion_checks.copy()} if self.completion_checks else {}))

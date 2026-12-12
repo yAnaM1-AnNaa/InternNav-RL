@@ -86,6 +86,7 @@ def metrics(r):
     queries = [q for event in info for q in event.get('queries', ())]
     blocks = queries + [q for event in info for q in event.get('continuations', ())]
     plans = [p for event in info for p in event.get('plans', ())]
+    outlines = sum('outline' in event or 'outline_error' in event for event in info)
     stats = r['stats']
     values = {k: float(v) for k, v in stats.items() if k != 'status'}
     values.update({name: float(stats['status'] == name) for name in sorted(TERMINAL)})
@@ -96,6 +97,8 @@ def metrics(r):
                   dit=sum('dit_ms' in q or q.get('dit_rejection', False) for q in blocks),
                   empty_path=sum(q.get('empty_path', False) for q in blocks),
                   plans=len(plans), replans=max(0, len(plans)-1),
+                  outline_calls=outlines,
+                  model_plans=len(plans) if r.get('arm') in ('lora', 'context', 'history_free') else outlines,
                   subtask_timeout=sum(e.get('feedback') == 'step_timeout' for e in info),
                   elapsed_s=r['elapsed_s'])
     if 'swapped_success' in stats:

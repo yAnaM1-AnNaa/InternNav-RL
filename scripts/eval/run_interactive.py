@@ -7,6 +7,7 @@ import time
 from collections import defaultdict
 from dataclasses import asdict
 from pathlib import Path
+from types import SimpleNamespace
 
 from scripts.eval.interactive_vln import World, landmarks, route_episodes, run_episode, select_tasks
 
@@ -41,6 +42,8 @@ def config(args, budget):
                   manifest=fingerprint(args.episodes), keep_near=args.keep_near, switches=flags())
     if args.adapter:
         record['adapter'] = fingerprint(args.adapter)
+    if args.outline_adapter:
+        record['outline_adapter'] = fingerprint(args.outline_adapter)
     if args.model:
         record['down_limit'] = args.down_limit
         if args.waypoint_blocks != 1:
@@ -70,14 +73,20 @@ def bind_policies(args):
     agent = load_agent(args.model, args.device)
     nav = Navigation(agent, down_limit=args.down_limit, waypoint_blocks=args.waypoint_blocks)
     planner = None
+    outline = None
     if {'lora', 'history_free'} & set(args.arms):
-        if not args.adapter or os.getenv('INTERNVL_GOAL_MODEL'):
+        if not args.adapter or os.getenv('INTERNVL_GOAL_MODEL') or os.getenv('INTERNVL_GOAL_OUTLINE'):
             raise ValueError('Select the shared navigation model and supply --adapter')
         os.environ['INTERNVL_GOAL_LORA'] = str(args.adapter)
         planner = GoalPlanner(agent)
+    if {'outline', 'rewrite'} & set(args.arms):
+        from internnav.model.utils.route_outline import OutlinePlanner
+        if not args.outline_adapter:
+            raise ValueError('An outline or rewrite requires --outline-adapter')
+        outline = SimpleNamespace(uses_outline=True, outline=OutlinePlanner(agent, args.outline_adapter))
     for arm in args.arms:
         if arm not in controls:
-            controls[arm] = Hierarchy(nav, arm, planner)
+            controls[arm] = Hierarchy(nav, arm, outline if arm in ('outline', 'rewrite') else planner)
     return controls
 
 
@@ -102,6 +111,7 @@ def main():
     parser.add_argument('--sim-python', type=Path, default=Path('cache/sim/env/bin/python'))
     parser.add_argument('--model')
     parser.add_argument('--adapter', type=Path)
+    parser.add_argument('--outline-adapter', type=Path)
     parser.add_argument('--device', default='cuda:0')
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--arms', nargs='+', default=['direct'])
