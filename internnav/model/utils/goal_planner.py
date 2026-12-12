@@ -58,6 +58,18 @@ def generate_decision(model, processor, batch):
     return processor.tokenizer.decode(ids[0, batch['input_ids'].shape[1]:], skip_special_tokens=True)
 
 
+@torch.no_grad()
+def completion_evidence(model, processor, batch):
+    """Contrast DONE with NEXT under an otherwise identical prompt and a gray view."""
+    done, next_step = [processor.tokenizer.encode(text, add_special_tokens=False)[0]
+                       for text in ('DONE', 'NEXT Walk')]
+    if done == next_step:
+        raise ValueError('Completion verification needs distinct action tokens')
+    options = dict(use_cache=False, return_dict=True, logits_to_keep=1)
+    logits = model(**batch, **options).logits[0, -1].float()
+    return (logits[done] - logits[next_step]).item()
+
+
 class GoalPlanner:
     """Use the navigation VLM only between subtasks, after the old S2 worker has stopped."""
     def __init__(self, agent):
@@ -73,12 +85,27 @@ class GoalPlanner:
             self.model, self.processor = policy.model, policy.processor
         weights = os.getenv('INTERNVL_GOAL_LORA')
         self.adapter = GoalLoRA.load(self.model, weights) if weights else None
+        self.verify_done = os.getenv('INTERNVL_VERIFY_GOAL_DONE') == '1'
+        self.last_evidence = None
 
     @torch.no_grad()
     def __call__(self, goal, history, rgb):
         batch = encode_goal(self.processor, goal, history, Image.fromarray(rgb), self.model.device)
+        self.last_evidence = None
         with GoalLoRA.activate(self.adapter):
-            return generate_decision(self.model, self.processor, batch)
+            answer = generate_decision(self.model, self.processor, batch)
+            if self.verify_done and answer.strip() == 'DONE':
+                gray = encode_goal(self.processor, goal, history, Image.new('RGB', (384, 384), (128,)*3),
+                                   self.model.device)
+                observed = completion_evidence(self.model, self.processor, batch)
+                control = completion_evidence(self.model, self.processor, gray)
+                valid = math.isfinite(observed) and math.isfinite(control)
+                self.last_evidence = dict(observed=observed if valid else None, gray=control if valid else None,
+                                          confirmed=valid and observed > control)
+                if not self.last_evidence['confirmed']:
+                    # A rejection is an abstention. Never start a new motion by force.
+                    return 'BLOCKED'
+            return answer
 
 
 class GoalTask:
@@ -107,6 +134,7 @@ class GoalTask:
         self.status = 'running'
         self.active = None
         self.planning_ms = []
+        self.completion_checks = []
         self.holds = 0
         if self.mode == 'direct':
             self.active = self.goal
@@ -153,6 +181,9 @@ class GoalTask:
         if self.update(start):
             return
         answer = planner(self.goal, self.history[-8:], rgb)
+        check = getattr(planner, 'last_evidence', None)
+        if isinstance(check, dict):
+            self.completion_checks.append(dict(check))
         now = clock()
         self.planning_ms.append((now - start) * 1000)
         if self.update(now):
@@ -181,4 +212,5 @@ class GoalTask:
 
     def report(self):
         return dict(goal=self.goal, goal_mode=self.mode, goal_status=self.status, attempts=self.history.copy(),
-                    step_outcomes=self.step_outcomes.copy(), planning_ms=self.planning_ms.copy())
+                    step_outcomes=self.step_outcomes.copy(), planning_ms=self.planning_ms.copy(),
+                    **({'completion_checks': self.completion_checks.copy()} if self.completion_checks else {}))

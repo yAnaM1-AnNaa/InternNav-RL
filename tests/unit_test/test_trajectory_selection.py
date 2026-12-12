@@ -106,6 +106,23 @@ class TestTrajectorySelection(unittest.TestCase):
         self.assertLess(selector.stats["peak_risk"], 0.5)
         self.assertIsNone(selector.previous)
 
+    def test_static_memory_rechecks_current_grid_and_retains_exterior_support(self):
+        # This camera cannot see closer than 0.5m in front of the robot.
+        selector = self.risk_selector(ground_to_patch=[[0, -4, 8], [4, 0, -2], [0, 0, 1]],
+                                      static_history_s=2.0, max_unknown_fraction=.1)
+        grid = np.zeros((16, 16))
+        paths = _straight()[None]
+        with patch('internnav.model.utils.trajectory_selection.time.monotonic', return_value=1.0):
+            self.assertIsNone(selector.choose(paths, [0., 0., 0.], grid))
+        with patch('internnav.model.utils.trajectory_selection.time.monotonic', return_value=2.0):
+            self.assertIsNotNone(selector.choose(paths, [.8, 0., 0.], grid))
+            danger = grid.copy()
+            danger[0, 8] = .95
+            self.assertIsNone(selector.choose(paths, [.8, 0., 0.], danger))
+            self.assertEqual(selector.stats['high_risk'], 1)
+            self.assertIsNone(selector.choose(paths, None, grid))
+            self.assertFalse(selector.static_memory.frames)
+
     def test_rejects_uncovered_and_high_risk_candidates(self):
         selector = self.risk_selector()
         paths = _straight()[None]

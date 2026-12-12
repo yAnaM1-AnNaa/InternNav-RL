@@ -2,6 +2,7 @@
 
 import json
 import os
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -177,6 +178,10 @@ class TrajectorySelector:
         selector.steps = _positive_int(config, "steps", 100)
         if risk_config is not None:
             selector.head, selector.risk = _head_and_risk(risk_config, Path(base_dir), device)
+            history = _number(risk_config, 'static_history_s', 0, minimum=0, maximum=2)
+            if history:
+                from .static_risk_memory import StaticRiskMemory
+                selector.static_memory = StaticRiskMemory(history)
         if continuity_config is not None:
             selector.continuity = _Continuity(
                 horizon_m=_number(continuity_config, "horizon_m", 1.0, minimum=0.05, maximum=10),
@@ -199,18 +204,23 @@ class TrajectorySelector:
         self.risk = None
         self.continuity = None
         self.adaptive = None
+        self.static_memory = None
         self.samples = self.steps = None
         self.min_length_m = 0.05
         self.max_step_m = 0.5
         self.reset()
 
     def reset(self):
+        if self.static_memory is not None:
+            self.static_memory.reset()
         self.previous_pose = None
         self.previous = None
         self._current_grid = None
         self.stats = {}
 
     def block(self, reason, **details):
+        if self.static_memory is not None and reason != 'no_risk_admissible_candidate':
+            self.static_memory.reset()
         self.previous_pose = None
         self.previous = None
         self._current_grid = None
@@ -244,6 +254,13 @@ class TrajectorySelector:
         if valid_patches is not None:
             visible &= valid_patches[row, column]
         measured = np.where(visible, grid[row, column], 0.0)
+        # A valid_patches argument marks a separate annotation grid. Do not
+        # mix stored model scores into independent ground-truth measurements.
+        if self.static_memory is not None and valid_patches is None:
+            missing = active[..., None] & ~visible
+            scores, recovered = self.static_memory.recover(ground[missing], time.monotonic())
+            measured[missing] = scores
+            visible[missing] = recovered
         measured_count = visible.sum(axis=(1, 2))
         peak = measured.max(axis=(1, 2))
         mean = measured.sum(axis=(1, 2)) / measured_count.clip(min=1)
@@ -254,7 +271,7 @@ class TrajectorySelector:
         paths = np.asarray(paths, dtype=np.float64)
         if paths.ndim != 3 or paths.shape[-1] != 2 or paths.shape[1] < 2:
             raise ValueError("Expected [candidate, waypoint, 2] paths anchored at the origin")
-        if self.continuity is not None or self.adaptive is not None:
+        if self.continuity is not None or self.adaptive is not None or self.static_memory is not None:
             try:
                 pose = np.asarray(pose, dtype=np.float64)
             except (TypeError, ValueError):
@@ -267,6 +284,8 @@ class TrajectorySelector:
             grid = np.asarray(grid)
             if grid.shape != _PATCH_GRID or not np.isfinite(grid).all() or ((grid < 0) | (grid > 1)).any():
                 return self.block("invalid_risk_grid")
+            if self.static_memory is not None:
+                self.static_memory.observe(pose, self.risk.projection, grid, time.monotonic())
         valid = np.isfinite(paths).all(axis=(1, 2)) & (paths[:, 0] == 0).all(axis=1)
         lengths = np.linalg.norm(np.diff(paths, axis=1), axis=-1)
         valid &= (lengths.max(axis=1) <= self.max_step_m) & (lengths.sum(axis=1) >= self.min_length_m)

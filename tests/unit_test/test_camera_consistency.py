@@ -62,7 +62,7 @@ class CameraConsistencyTest(unittest.TestCase):
         focal = np.array([70.0, 80.0])
         center = np.array([(width - 1) / 2, (height - 1) / 2])
         angles = np.linspace(-0.4, 0.5, count)
-        attitudes = Rotation.from_euler('z', angles)
+        attitudes = Rotation.from_euler('z', angles[:, None])
         xyzw = attitudes.as_quat()
         quaternions = xyzw[:, [3, 0, 1, 2]]
         world_from_camera = attitudes.as_matrix() @ CAMERA_AXES['isaac_world']
