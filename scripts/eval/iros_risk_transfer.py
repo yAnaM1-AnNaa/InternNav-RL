@@ -591,6 +591,8 @@ def evaluate(args):
         {
             'risk': {
                 'head': str(args.head.resolve(strict=True)),
+                'head_type': getattr(args, 'head_type', 'patch'),
+                **({'threshold': args.threshold} if getattr(args, 'threshold', None) is not None else {}),
                 'ground_to_patch': np.eye(3).tolist(),
                 'radius_m': args.radius_m,
                 'horizon_m': HORIZON_M,
@@ -685,6 +687,7 @@ def evaluate(args):
             'rank_min_visible_fraction': args.rank_min_coverage,
             'pair_min_teacher_fraction': args.pair_min_coverage,
             'head_sha256': file_digest(args.head),
+            'head_type': getattr(args, 'head_type', 'patch'),
         },
         'join': {
             'routes': len(audits),
@@ -724,6 +727,8 @@ def main():
         '--recordings', type=Path, required=True, help='One DiT recording order folder containing NPZ/JSON pairs'
     )
     parser.add_argument('--head', type=Path, required=True)
+    parser.add_argument('--head-type', choices=('patch', 'stepp_reconstruction'), default='patch')
+    parser.add_argument('--threshold', type=float, help='Explicit normalized cost threshold for the selected head')
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--device', default='cpu')
     parser.add_argument('--threads', type=int, default=4)

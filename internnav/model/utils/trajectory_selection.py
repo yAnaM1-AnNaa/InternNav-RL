@@ -106,11 +106,8 @@ def _cap_at_distance(path, horizon_m):
     return np.stack([np.interp(locations, distances, coordinate) for coordinate in path.T], axis=-1), True
 
 
-def _head_and_risk(config, base_dir, device):
-    checkpoint = config.get("head")
-    if not isinstance(checkpoint, str) or not checkpoint:
-        raise ValueError("STEPP risk requires a trained head checkpoint path")
-    weights = torch.load(base_dir / checkpoint, map_location="cpu", weights_only=True)
+def _load_patch_head(path, device):
+    weights = torch.load(path, map_location="cpu", weights_only=True)
     if (weights.get("model") != "PatchHead" or weights.get("token_dim") != _TOKEN_DIM
             or tuple(weights.get("grid", ())) != _PATCH_GRID):
         raise ValueError("Expected a DualVLN STEPP 16x16 PatchHead checkpoint")
@@ -121,7 +118,25 @@ def _head_and_risk(config, base_dir, device):
         head = PatchHead(hidden)
     head.load_state_dict(weights["state_dict"])
     head = head.to(device=device, dtype=torch.float32).requires_grad_(False).eval()
-    threshold = _number(config, "threshold", weights.get("threshold"), minimum=0, maximum=1, open_minimum=True)
+    return head, weights.get("threshold")
+
+
+def _head_and_risk(config, base_dir, device):
+    checkpoint = config.get("head")
+    if not isinstance(checkpoint, str) or not checkpoint:
+        raise ValueError("STEPP risk requires a head checkpoint path")
+    kind = config.get("head_type", "patch")
+    if kind == "stepp_reconstruction":
+        from .direct_stepp import load_direct_stepp
+        head = load_direct_stepp(base_dir / checkpoint, device)
+        # This checkpoint predicts token vectors, not calibrated risk probabilities.
+        # Require an explicit cost threshold whenever this backend is selected.
+        default_threshold = None
+    elif kind == "patch":
+        head, default_threshold = _load_patch_head(base_dir / checkpoint, device)
+    else:
+        raise ValueError("Unknown risk head_type")
+    threshold = _number(config, "threshold", default_threshold, minimum=0, maximum=1, open_minimum=True)
     radius = _number(config, "radius_m", None, minimum=0, maximum=2, open_minimum=True)
     projection = np.asarray(config.get("ground_to_patch"), dtype=np.float64)
     if projection.shape != (3, 3) or not np.isfinite(projection).all() or np.linalg.matrix_rank(projection) != 3:
