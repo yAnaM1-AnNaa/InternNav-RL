@@ -1,0 +1,150 @@
+"""Fuse the mean DiT path with its previous prefix using measured ego motion."""
+
+from dataclasses import dataclass, fields
+
+import numpy as np
+
+from internnav.model.utils.trajectory_selection import _prior_in_ego, _rotation
+
+
+@dataclass(frozen=True)
+class AdaptivePrefixConfig:
+    horizon_m: float = 0.9
+    max_cross_track_m: float = 0.22
+    max_blend: float = 0.78
+    motion_scale_m: float = 0.26
+    turn_scale_deg: float = 24.0
+    disagreement_floor_m: float = 0.075
+    spread_scale: float = 1.5
+    cross_track_restore: float = 0.25
+
+    def __post_init__(self):
+        for field in fields(self):
+            name = field.name
+            value = getattr(self, name)
+            if type(value) not in (float, int) or not np.isfinite(value):
+                raise ValueError(f"{name} must be finite")
+            if name in ("max_blend", "cross_track_restore"):
+                if not 0 <= value <= 1:
+                    raise ValueError(f"{name} must be between 0 and 1")
+            elif value <= 0:
+                raise ValueError(f"{name} must be positive")
+
+
+def _arc(path):
+    return np.r_[0.0, np.linalg.norm(np.diff(path, axis=0), axis=1).cumsum()]
+
+
+def _sample(path, arc, stations):
+    return np.column_stack([np.interp(stations, arc, coordinate) for coordinate in path.T])
+
+
+def _spread(candidates, stations):
+    """Measure proposal dispersion at equal travel distances, accounting for short proposals."""
+    finite = (np.isfinite(candidates).all(axis=(1, 2)) & (candidates[:, 0] == 0).all(axis=1))
+    samples = []
+    for candidate in candidates[finite]:
+        arc = _arc(candidate)
+        samples.append(_sample(candidate, arc, stations))
+    if len(samples) < 2:
+        return np.zeros(len(stations))
+    samples = np.asarray(samples)
+    center = np.median(samples, axis=0)
+    return np.median(np.linalg.norm(samples - center, axis=-1), axis=0)
+
+
+def blend_prefix(mean, candidates, pose, previous_world, previous_pose, config, *, min_length_m, max_step_m):
+    """Return an ego-frame mean path with a causal prefix correction.
+
+    Paths contain forward/left metre coordinates and start at the origin. Poses
+    contain world x/y in metres and yaw in radians. The caller supplies history
+    from the immediately preceding observation, or resets it after a gap.
+    """
+    if previous_world is None or previous_pose is None or not config.max_blend:
+        return mean
+    prior = _prior_in_ego(previous_world, pose, config.max_cross_track_m)
+    if prior is None:
+        return mean
+    old_path, old_arc, cursor = prior
+    distance = _arc(mean)
+    horizon = min(config.horizon_m, distance[-1], old_arc[-1] - cursor)
+    if horizon <= 1e-6:
+        return mean
+
+    # Transport the prior to the measured origin so small tracking offsets
+    # do not propagate into every subsequent plan.
+    stations = horizon * np.array([0.15, 0.35, 0.60, 0.90])
+    origin = _sample(old_path, old_arc, [cursor])[0]
+    relative_distances = np.minimum(distance, horizon)
+    lookahead = np.r_[stations, relative_distances]
+    reference = _sample(old_path, old_arc, cursor + lookahead)
+    restore = config.cross_track_restore * (1.0 - np.exp(-3.0 * lookahead / horizon))
+    reference -= (1.0 - restore[:, None]) * origin
+
+    disagreement = np.linalg.norm(reference[:len(stations)] - _sample(mean, distance, stations), axis=1)
+    spread = _spread(candidates, stations)
+    tolerance = config.disagreement_floor_m + config.spread_scale * spread
+    # Agreement on the immediate trajectory matters more than agreement
+    # beyond it, where the new plan may already respond to a turn.
+    normalized = disagreement / tolerance
+    near_disagreement = float(np.average(normalized, weights=[4, 3, 2, 1]))
+    local_disagreement = np.interp(relative_distances, np.r_[0.0, stations], np.r_[0.0, normalized])
+    prior_support = 1.0 / (1.0 + (0.6 * near_disagreement + 0.4 * local_disagreement) ** 2)
+
+    travel = np.linalg.norm(pose[:2] - previous_pose[:2])
+    yaw_delta = (pose[2] - previous_pose[2] + np.pi) % (2 * np.pi) - np.pi
+    motion_support = np.exp(-0.5 * ((travel / config.motion_scale_m) ** 2
+                                   + (np.rad2deg(yaw_delta) / config.turn_scale_deg) ** 2))
+    track_support = 1.0 - (np.linalg.norm(origin) / config.max_cross_track_m) ** 2
+    fade = np.clip((1.0 - distance / horizon) / 0.75, 0.0, 1.0)
+    taper = fade**2 * (3.0 - 2.0 * fade)
+    gain = config.max_blend * motion_support * max(0.0, track_support) * prior_support * taper
+    blend = mean + gain[:, None] * (reference[len(stations):] - mean)
+    steps = np.linalg.norm(np.diff(blend, axis=0), axis=1)
+    if steps.max() <= max_step_m and steps.sum() >= min_length_m:
+        return blend
+    return mean
+
+
+class AdaptivePrefix:
+    """Keep the last emitted path for the next RGB observation within a route."""
+
+    def __init__(self, config=None, *, min_length_m=0.05, max_step_m=0.5):
+        self.config = config if config is not None else AdaptivePrefixConfig()
+        self.min_length_m = min_length_m
+        self.max_step_m = max_step_m
+        self.reset()
+
+    def reset(self):
+        self.previous_world = None
+        self.previous_pose = None
+
+    def choose(self, candidates, pose, *, mean=None):
+        """Accept metre-valued candidates and optionally their precomputed mean."""
+        candidates = np.asarray(candidates, dtype=np.float64)
+        if candidates.ndim != 3 or candidates.shape[0] < 1 or candidates.shape[1] < 2 or candidates.shape[2] != 2:
+            raise ValueError("Expected [candidate, waypoint, 2] paths anchored at the origin")
+        pose = np.asarray(pose, dtype=np.float64)
+        if pose.shape != (3,) or not np.isfinite(pose).all():
+            self.reset()
+            return None
+        if mean is None:
+            with np.errstate(invalid="ignore", over="ignore"):
+                mean = candidates.mean(axis=0)
+        else:
+            mean = np.asarray(mean, dtype=np.float64)
+        if mean.shape != candidates.shape[1:]:
+            raise ValueError("The mean must have the same waypoint shape as the candidates")
+        if not np.isfinite(mean).all() or (mean[0] != 0).any():
+            self.reset()
+            return None
+
+        chosen = blend_prefix(mean, candidates, pose, self.previous_world, self.previous_pose, self.config,
+                              min_length_m=self.min_length_m, max_step_m=self.max_step_m)
+        length = _arc(chosen)[-1]
+        if np.isfinite(length) and length >= self.min_length_m:
+            self.previous_world = chosen @ _rotation(pose[2]).T + pose[:2]
+            self.previous_pose = pose.copy()
+        else:
+            self.reset()
+        return chosen

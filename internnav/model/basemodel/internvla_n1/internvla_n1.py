@@ -14,6 +14,7 @@ from transformers import (
     Qwen2_5_VLModel,
 )
 from transformers.cache_utils import DynamicCache
+from transformers.generation import GenerateDecoderOnlyOutput
 from transformers.modeling_outputs import CausalLMOutputWithPast
 
 from .internvla_n1_arch import InternVLAN1MetaForCausalLM, InternVLAN1MetaModel
@@ -68,6 +69,63 @@ class InternVLAN1ForCausalLM(Qwen2_5_VLForConditionalGeneration, InternVLAN1Meta
     def get_model(self):
         return self.model
 
+    def _embed_decoder_inputs(
+        self, input_ids, pixel_values=None, image_grid_thw=None, pixel_values_videos=None,
+        video_grid_thw=None, frame_embedding_cache=None, frame_ids=None, plan_prefix=None,
+    ):
+        inputs_embeds = self.model.embed_tokens(input_ids)
+        if pixel_values is not None:
+            pixel_values = pixel_values.type(self.visual.dtype)
+            if frame_embedding_cache is None or frame_ids is None or self.training or torch.is_grad_enabled():
+                image_embeds = self.visual(pixel_values, grid_thw=image_grid_thw)
+            else:
+                image_embeds = frame_embedding_cache.encode(self.visual, pixel_values, image_grid_thw, frame_ids)
+            n_image_tokens = (input_ids == self.config.image_token_id).sum().item()
+            n_image_features = image_embeds.shape[0]
+            if n_image_tokens != n_image_features:
+                raise ValueError(
+                    f"Image features and image tokens do not match: tokens: {n_image_tokens}, features {n_image_features}"
+                )
+
+            mask = input_ids == self.config.image_token_id
+            mask_unsqueezed = mask.unsqueeze(-1)
+            mask_expanded = mask_unsqueezed.expand_as(inputs_embeds)
+            image_mask = mask_expanded.to(inputs_embeds.device)
+
+            image_embeds = image_embeds.to(inputs_embeds.device, inputs_embeds.dtype)
+            inputs_embeds = inputs_embeds.masked_scatter(image_mask, image_embeds)
+
+        if pixel_values_videos is not None:
+            pixel_values_videos = pixel_values_videos.type(self.visual.dtype)
+            video_embeds = self.visual(pixel_values_videos, grid_thw=video_grid_thw)
+            n_video_tokens = (input_ids == self.config.video_token_id).sum().item()
+            n_video_features = video_embeds.shape[0]
+            if n_video_tokens != n_video_features:
+                raise ValueError(
+                    f"Video features and video tokens do not match: tokens: {n_video_tokens}, features {n_video_features}"
+                )
+
+            mask = input_ids == self.config.video_token_id
+            mask_unsqueezed = mask.unsqueeze(-1)
+            mask_expanded = mask_unsqueezed.expand_as(inputs_embeds)
+            video_mask = mask_expanded.to(inputs_embeds.device)
+
+            video_embeds = video_embeds.to(inputs_embeds.device, inputs_embeds.dtype)
+            inputs_embeds = inputs_embeds.masked_scatter(video_mask, video_embeds)
+
+        traj_idx = input_ids == TRAJ_TOKEN_INDEX
+        if traj_idx.any():
+            if plan_prefix is not None:
+                # Soft memory slots immediately precede each row's learned trajectory queries.
+                first = traj_idx.long().argmax(dim=1)
+                length = plan_prefix.shape[1]
+                rows = torch.arange(input_ids.shape[0], device=input_ids.device)[:, None]
+                slots = first[:, None] + torch.arange(-length, 0, device=input_ids.device)
+                inputs_embeds[rows, slots] = plan_prefix.to(inputs_embeds)
+            latent_queries = self.get_model().latent_queries.expand(input_ids.shape[0], -1, -1)
+            inputs_embeds[traj_idx] = latent_queries.to(inputs_embeds).reshape(-1, inputs_embeds.shape[-1])
+        return inputs_embeds
+
     def forward(
         self,
         input_ids: Optional[torch.LongTensor] = None,
@@ -95,6 +153,7 @@ class InternVLAN1ForCausalLM(Qwen2_5_VLForConditionalGeneration, InternVLAN1Meta
         frame_embedding_cache=None,
         frame_ids=None,
         plan_prefix=None,
+        logits_to_keep: int = 0,
     ) -> Union[Tuple, CausalLMOutputWithPast]:
         r"""
             labels (`torch.LongTensor` of shape `(batch_size, sequence_length)`, *optional*):
@@ -142,59 +201,10 @@ class InternVLAN1ForCausalLM(Qwen2_5_VLForConditionalGeneration, InternVLAN1Meta
         return_dict = return_dict if return_dict is not None else self.config.use_return_dict
 
         if inputs_embeds is None:
-            inputs_embeds = self.model.embed_tokens(input_ids)
-            if pixel_values is not None:
-                pixel_values = pixel_values.type(self.visual.dtype)
-                if frame_embedding_cache is None or frame_ids is None or self.training or torch.is_grad_enabled():
-                    image_embeds = self.visual(pixel_values, grid_thw=image_grid_thw)
-                else:
-                    image_embeds = frame_embedding_cache.encode(self.visual, pixel_values, image_grid_thw, frame_ids)
-                n_image_tokens = (input_ids == self.config.image_token_id).sum().item()
-                n_image_features = image_embeds.shape[0]
-                if n_image_tokens != n_image_features:
-                    raise ValueError(
-                        f"Image features and image tokens do not match: tokens: {n_image_tokens}, features {n_image_features}"
-                    )
-
-                mask = input_ids == self.config.image_token_id
-                mask_unsqueezed = mask.unsqueeze(-1)
-                mask_expanded = mask_unsqueezed.expand_as(inputs_embeds)
-                image_mask = mask_expanded.to(inputs_embeds.device)
-
-                image_embeds = image_embeds.to(inputs_embeds.device, inputs_embeds.dtype)
-                inputs_embeds = inputs_embeds.masked_scatter(image_mask, image_embeds)
-
-            if pixel_values_videos is not None:
-                pixel_values_videos = pixel_values_videos.type(self.visual.dtype)
-                video_embeds = self.visual(pixel_values_videos, grid_thw=video_grid_thw)
-                n_video_tokens = (input_ids == self.config.video_token_id).sum().item()
-                n_video_features = video_embeds.shape[0]
-                if n_video_tokens != n_video_features:
-                    raise ValueError(
-                        f"Video features and video tokens do not match: tokens: {n_video_tokens}, features {n_video_features}"
-                    )
-
-                mask = input_ids == self.config.video_token_id
-                mask_unsqueezed = mask.unsqueeze(-1)
-                mask_expanded = mask_unsqueezed.expand_as(inputs_embeds)
-                video_mask = mask_expanded.to(inputs_embeds.device)
-
-                video_embeds = video_embeds.to(inputs_embeds.device, inputs_embeds.dtype)
-                inputs_embeds = inputs_embeds.masked_scatter(video_mask, video_embeds)
-
-            n_traj_tokens = (input_ids == TRAJ_TOKEN_INDEX).sum().item()
-            traj_idx = input_ids == TRAJ_TOKEN_INDEX
-            if n_traj_tokens != 0:
-                if plan_prefix is not None:
-                    # Soft memory slots immediately precede each row's learned trajectory queries.
-                    first = traj_idx.long().argmax(dim=1)
-                    length = plan_prefix.shape[1]
-                    rows = torch.arange(input_ids.shape[0], device=input_ids.device)[:, None]
-                    slots = first[:, None] + torch.arange(-length, 0, device=input_ids.device)
-                    inputs_embeds[rows, slots] = plan_prefix.to(inputs_embeds)
-                latent_queries = self.get_model().latent_queries.expand(input_ids.shape[0], -1, -1)
-                inputs_embeds[traj_idx] = latent_queries.to(inputs_embeds).reshape(-1, inputs_embeds.shape[-1])
-
+            inputs_embeds = self._embed_decoder_inputs(
+                input_ids, pixel_values, image_grid_thw, pixel_values_videos, video_grid_thw,
+                frame_embedding_cache, frame_ids, plan_prefix,
+            )
             if attention_mask is not None:
                 attention_mask = attention_mask.to(inputs_embeds.device)
 
@@ -241,7 +251,10 @@ class InternVLAN1ForCausalLM(Qwen2_5_VLForConditionalGeneration, InternVLAN1Meta
         )
 
         hidden_states = outputs[0]
-        logits = self.lm_head(hidden_states)
+        logits_input = hidden_states
+        if logits_to_keep and labels is None and not self.training and not torch.is_grad_enabled():
+            logits_input = hidden_states[:, -logits_to_keep:, :]
+        logits = self.lm_head(logits_input)
 
         loss = None
         if labels is not None:
@@ -363,10 +376,11 @@ class InternVLAN1ForCausalLM(Qwen2_5_VLForConditionalGeneration, InternVLAN1Meta
     def _anchor_prefix(self, input_ids, attention_mask, generation_kwargs):
         pixels = generation_kwargs.get('pixel_values')
         grid = generation_kwargs.get('image_grid_thw')
+        generation_config = generation_kwargs.get('generation_config') or self.generation_config
         if (
             self.training
             or input_ids.shape[0] != 1
-            or generation_kwargs.get('num_beams', self.generation_config.num_beams) != 1
+            or generation_kwargs.get('num_beams', generation_config.num_beams) != 1
             or generation_kwargs.get('assistant_model') is not None
             or pixels is None
             or grid is None
@@ -375,7 +389,7 @@ class InternVLAN1ForCausalLM(Qwen2_5_VLForConditionalGeneration, InternVLAN1Meta
             or generation_kwargs.get('inputs_embeds') is not None
             or generation_kwargs.get('position_ids') is not None
             or generation_kwargs.get('past_key_values') is not None
-            or generation_kwargs.get('cache_implementation') is not None
+            or generation_kwargs.get('cache_implementation', generation_config.cache_implementation) is not None
             or not attention_mask.all()
         ):
             return None
@@ -412,23 +426,49 @@ class InternVLAN1ForCausalLM(Qwen2_5_VLForConditionalGeneration, InternVLAN1Meta
 
     @torch.no_grad()
     def generate_with_latents(
-        self, input_ids, attention_mask=None, anchor_prefix_cache=None, plan_prefix=None, **kwargs
+        self, input_ids, attention_mask=None, anchor_prefix_cache=None, plan_prefix=None, *,
+        answer_first=False, reuse_answer_cache=True, should_generate_latents=None, **kwargs
     ):
-        """Read trajectory states from learned query embeddings during prompt prefill.
+        """Generate waypoint text and read the learned trajectory query states.
 
-        System 1 consumes the resulting hidden states. Text is decoded from the same prefill.
+        With answer_first, the queries follow the generated assistant answer.
+        should_generate_latents(outputs), when supplied, decides whether that
+        second decoder pass is needed. The default order reads the queries
+        during the same prefill that starts text generation.
         """
         prompt_length = input_ids.shape[1]
         num_queries = self.get_n_query()
         if attention_mask is None:
             attention_mask = torch.ones_like(input_ids)
-        anchor = self._anchor_prefix(input_ids, attention_mask, kwargs) if anchor_prefix_cache is not None else None
-        generation_ids = self.planning_input_ids(input_ids, plan_prefix)
-        suffix = generation_ids[:, prompt_length:]
-        attention_mask = torch.cat([attention_mask, attention_mask.new_ones(suffix.shape)], dim=1)
-        if plan_prefix is not None:
-            kwargs['plan_prefix'] = plan_prefix
-        suppressed_tokens = kwargs.pop('suppress_tokens', self.generation_config.suppress_tokens) or []
+        generation_config = kwargs.get('generation_config') or self.generation_config
+        if answer_first:
+            if plan_prefix is not None:
+                raise ValueError('answer_first requires unconditioned learned trajectory queries')
+            if any(kwargs.get(key) is not None for key in ('inputs_embeds', 'past_key_values', 'position_ids')):
+                raise ValueError('answer_first requires the original prompt IDs and multimodal inputs')
+            if kwargs.get('num_return_sequences', generation_config.num_return_sequences) != 1:
+                raise ValueError('answer_first requires one generated answer per prompt')
+            answer_kwargs = kwargs.copy()
+        elif should_generate_latents is not None:
+            raise ValueError('should_generate_latents requires answer_first=True')
+
+        use_cache = kwargs.pop('use_cache', generation_config.use_cache if answer_first else True)
+        anchor = (
+            self._anchor_prefix(input_ids, attention_mask, kwargs)
+            if use_cache and anchor_prefix_cache is not None else None
+        )
+        if answer_first and anchor is not None and anchor[0].shape[1] == prompt_length:
+            # The last prompt token supplies the logits for the first answer token.
+            anchor = None
+        generation_ids = input_ids
+        if not answer_first:
+            generation_ids = self.planning_input_ids(input_ids, plan_prefix)
+            suffix_mask = attention_mask.new_ones(generation_ids[:, prompt_length:].shape)
+            attention_mask = torch.cat([attention_mask, suffix_mask], dim=1)
+            if plan_prefix is not None:
+                kwargs['plan_prefix'] = plan_prefix
+        suppressed_tokens = kwargs.pop('suppress_tokens', generation_config.suppress_tokens) or []
+        kwargs.pop('return_dict_in_generate', None)
         latent_tokens = None
 
         if anchor is not None and anchor_prefix_cache.key_values is not None:
@@ -456,41 +496,124 @@ class InternVLAN1ForCausalLM(Qwen2_5_VLForConditionalGeneration, InternVLAN1Meta
                 anchor = None
 
         def capture_prefill(module, args, output):
-            nonlocal latent_tokens
-            if latent_tokens is None:
+            nonlocal anchor, latent_tokens
+            if not answer_first and latent_tokens is None:
                 # Retain only the query states from the prompt pass, without keeping all decoder layers.
                 latent_tokens = output[0][:, -num_queries:, :].detach().clone()
-                if anchor is not None and isinstance(output.past_key_values, DynamicCache):
-                    prefix_ids, image_grid, pixels = anchor
-                    prefix_length = prefix_ids.shape[-1]
-                    key_values = tuple(
-                        (key[..., :prefix_length, :].clone(), value[..., :prefix_length, :].clone())
-                        for key, value in output.past_key_values.to_legacy_cache()
-                    )
-                    if key_values:
-                        anchor_prefix_cache.input_ids = prefix_ids.clone()
-                        anchor_prefix_cache.image_grid = image_grid.clone()
-                        anchor_prefix_cache.pixels = pixels.clone()
-                        anchor_prefix_cache.key_values = key_values
+            if anchor is not None and isinstance(output.past_key_values, DynamicCache):
+                prefix_ids, image_grid, pixels = anchor
+                prefix_length = prefix_ids.shape[-1]
+                key_values = tuple(
+                    (key[..., :prefix_length, :].clone(), value[..., :prefix_length, :].clone())
+                    for key, value in output.past_key_values.to_legacy_cache()
+                )
+                if key_values:
+                    anchor_prefix_cache.input_ids = prefix_ids.clone()
+                    anchor_prefix_cache.image_grid = image_grid.clone()
+                    anchor_prefix_cache.pixels = pixels.clone()
+                    anchor_prefix_cache.key_values = key_values
+                anchor = None
 
-        handle = self.get_model().register_forward_hook(capture_prefill)
+        handle = None
+        if not answer_first or anchor is not None:
+            handle = self.get_model().register_forward_hook(capture_prefill)
         try:
             outputs = self.generate(
                 input_ids=generation_ids,
                 attention_mask=attention_mask,
                 suppress_tokens=[*suppressed_tokens, TRAJ_TOKEN_INDEX],
-                use_cache=True,
+                use_cache=use_cache,
                 return_dict_in_generate=True,
                 **kwargs,
             )
         finally:
-            handle.remove()
+            if handle is not None:
+                handle.remove()
+
+        if answer_first:
+            if outputs.sequences.shape[0] != input_ids.shape[0]:
+                raise ValueError('answer_first requires one generated answer per prompt')
+            if should_generate_latents is None or should_generate_latents(outputs):
+                latent_tokens = self._answer_first_latents(
+                    input_ids, attention_mask, outputs, answer_kwargs, reuse_answer_cache,
+                )
+            return outputs, latent_tokens
 
         # Keep the text-generation contract: callers decode after the original prompt length.
         outputs.sequences = torch.cat(
             [outputs.sequences[:, :prompt_length], outputs.sequences[:, generation_ids.shape[1]:]], dim=1
         )
         return outputs, latent_tokens
+
+    def _answer_first_latents(self, input_ids, attention_mask, outputs, kwargs, reuse_answer_cache):
+        prompt_length = input_ids.shape[1]
+        answer_ids = outputs.sequences[:, prompt_length:]
+        suffix_ids = self.planning_input_ids(answer_ids)
+        suffix_mask = attention_mask.new_ones(suffix_ids.shape)
+        generation_config = kwargs.get('generation_config') or self.generation_config
+        default_eos = generation_config.eos_token_id
+        if default_eos is None:
+            default_eos = self.generation_config.eos_token_id
+        eos_token_id = kwargs.get('eos_token_id', default_eos)
+        if input_ids.shape[0] > 1 and eos_token_id is not None:
+            # Keep each answer's EOS and exclude padding emitted for already finished rows.
+            eos = torch.isin(answer_ids, torch.as_tensor(eos_token_id, device=answer_ids.device).flatten())
+            suffix_mask[:, :answer_ids.shape[1]] = (eos.cumsum(dim=-1) - eos.long()) == 0
+
+        image_grid = kwargs.get('image_grid_thw')
+        video_grid = kwargs.get('video_grid_thw')
+        prompt_positions, rope_deltas = self.get_rope_index(
+            input_ids, image_grid, video_grid, kwargs.get('second_per_grid_ts'), attention_mask,
+        )
+        multimodal = image_grid is not None or video_grid is not None
+        first_suffix_position = (
+            prompt_length + rope_deltas if multimodal else attention_mask.long().sum(-1, keepdim=True)
+        )
+        suffix_positions = suffix_mask.long().cumsum(dim=-1) - 1 + first_suffix_position
+        suffix_positions = suffix_positions.unsqueeze(0).expand(3, -1, -1)
+        full_mask = torch.cat([attention_mask, suffix_mask], dim=1)
+
+        cache = outputs.past_key_values
+        prefix_length = outputs.sequences.shape[1] - 1
+        if (
+            reuse_answer_cache
+            and type(outputs) is GenerateDecoderOnlyOutput
+            and type(cache) is DynamicCache
+            and cache.get_seq_length() == prefix_length
+            # The text-only Qwen offset can count masked slots if a row has one prompt token.
+            and (
+                multimodal or prompt_length == 1 or (first_suffix_position > 1).all()
+            )
+        ):
+            # Generation returns the cache before the last sampled token.
+            # DynamicCache appends by replacing tensors, so the returned text cache remains intact.
+            cache = DynamicCache.from_legacy_cache(cache.to_legacy_cache())
+            suffix_start = prefix_length - prompt_length
+            inputs_embeds = self._embed_decoder_inputs(suffix_ids[:, suffix_start:])
+            position_ids = suffix_positions[:, :, suffix_start:]
+        else:
+            cache = None
+            prefix_length = 0
+            prompt_embeds = self._embed_decoder_inputs(
+                input_ids, kwargs.get('pixel_values'), image_grid, kwargs.get('pixel_values_videos'),
+                video_grid, kwargs.get('frame_embedding_cache'), kwargs.get('frame_ids'),
+            )
+            suffix_embeds = self._embed_decoder_inputs(suffix_ids)
+            inputs_embeds = torch.cat([prompt_embeds, suffix_embeds], dim=1)
+            position_ids = torch.cat([prompt_positions, suffix_positions], dim=-1)
+
+        hidden_states = self.get_model()(
+            inputs_embeds=inputs_embeds,
+            position_ids=position_ids.to(inputs_embeds.device),
+            attention_mask=full_mask.to(inputs_embeds.device),
+            past_key_values=cache,
+            use_cache=cache is not None,
+            cache_position=torch.arange(prefix_length, full_mask.shape[1], device=inputs_embeds.device),
+            output_attentions=False,
+            output_hidden_states=False,
+            return_dict=True,
+        )[0]
+        return hidden_states[:, -self.get_n_query():].clone()
 
     def generate_latents(self, input_ids, pixel_values, image_grid_thw):
         input_ids.to(self.get_model().device)
@@ -534,6 +657,7 @@ class InternVLAN1ForCausalLM(Qwen2_5_VLForConditionalGeneration, InternVLAN1Meta
         trajectory_selector=None,
         trajectory_pose=None,
         generator=None,
+        trajectory_noise=None,
         fast_path=None,
         cuda_graph=None,
     ):
@@ -589,7 +713,10 @@ class InternVLAN1ForCausalLM(Qwen2_5_VLForConditionalGeneration, InternVLAN1Meta
             latent_size = predict_step_nums
             latent_channels = 3
 
-            latents = randn_tensor(
+            if trajectory_noise is not None and batch_size != 1:
+                raise ValueError('Shared or paired trajectory noise requires a single robot')
+            sample_noise = randn_tensor if trajectory_noise is None else trajectory_noise.draw
+            latents = sample_noise(
                 shape=(batch_size * num_sample_trajs, latent_size, latent_channels),
                 generator=generator,
                 device=device,

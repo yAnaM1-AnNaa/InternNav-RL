@@ -63,6 +63,37 @@ class TestTrajectorySelection(unittest.TestCase):
     def risk_selector(self, **config):
         return TrajectorySelector.from_settings({"risk": _risk_settings(self.checkpoint, **config)}, "cpu")
 
+    def test_adaptive_mean_is_reprojected_and_encoded_as_deltas(self):
+        selector = TrajectorySelector.from_settings({'adaptive_prefix': {}}, 'cpu')
+        paths = np.stack((_straight(.2), _straight(-.2)))
+        first = selector.select(_deltas(paths), None, np.zeros(3))
+        torch.testing.assert_close(first, _deltas(_straight()[None]))
+        self.assertIsNone(selector.stats['selected'])
+        second = selector.select(_deltas(_straight(.1)[None]), None, np.array([.1, 0., 0.]))
+        self.assertTrue(selector.stats['blended'])
+        self.assertTrue(0 < float(second[0, 0, 1]) < .04)
+        self.assertTrue(np.isfinite(second.numpy()).all())
+        self.assertIsNone(selector.choose(paths, None))
+        self.assertIsNone(selector.previous_pose)
+        self.assertIsNone(selector.previous)
+        with self.assertRaises(ValueError):
+            TrajectorySelector.from_settings({'adaptive_prefix': {}, 'continuity': {}}, 'cpu')
+
+    def test_adaptive_mean_crossing_an_obstacle_reverts_to_admissible_path(self):
+        selector = TrajectorySelector.from_settings({
+            'adaptive_prefix': {}, 'risk': _risk_settings(
+                self.checkpoint, ground_to_patch=[[0, -9, 8], [10, 0, 2], [0, 0, 1]])
+        }, 'cpu')
+        paths = np.stack((_straight(.6), _straight(-.6)))
+        grid = np.zeros((16, 16))
+        grid[7, 8] = 1.
+        chosen = selector.choose(paths, pose=(0., 0., 0.), grid=grid)
+        self.assertTrue(selector.stats['adaptive_fallback'])
+        np.testing.assert_allclose(chosen, paths[selector.stats['selected']])
+        self.assertTrue(selector.check_execution_path(chosen))
+        self.assertFalse(selector.check_execution_path(paths.mean(axis=0)))
+        self.assertIsNone(selector.previous_pose)
+
     def test_head_checkpoint_scores_current_patch_tensor(self):
         selector = self.risk_selector()
         xys = np.stack((_straight(0.5), _straight(-0.5)))

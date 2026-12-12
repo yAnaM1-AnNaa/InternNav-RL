@@ -44,6 +44,19 @@ class LatestLatentPlanner:
         self._error = None
         self._completed = []
         self._last_consumed = None
+        self._timing_trace = None
+
+    def start_timing_trace(self):
+        """Collect job timings across instruction resets until the probe takes a snapshot."""
+        with self._condition:
+            if self._timing_trace is not None or self._busy:
+                raise RuntimeError('Start the System 2 timing trace with an idle planner')
+            self._timing_trace = {}
+
+    def end_timing_trace(self):
+        with self._condition:
+            jobs, self._timing_trace = self._timing_trace, None
+            return [dict(job) for job in jobs.values()]
 
     @property
     def busy(self):
@@ -65,9 +78,9 @@ class LatestLatentPlanner:
                 or self._active is not None
             )
 
-    def wait_idle(self):
+    def wait_idle(self, timeout=None):
         with self._condition:
-            self._condition.wait_for(lambda: not self._busy)
+            return self._condition.wait_for(lambda: not self._busy, timeout=timeout)
 
     def submit(self, infer, *args, source_tick=None, captured_at=None):
         with self._condition:
@@ -75,33 +88,52 @@ class LatestLatentPlanner:
                 return False
             self._busy = True
             generation = self._generation
+            job = None
+            if self._timing_trace is not None and source_tick is not None:
+                submitted = time.monotonic()
+                job = dict(s2_generation=generation, s2_plan_id=source_tick, submitted_at_s=submitted,
+                           captured_at_s=submitted if captured_at is None else captured_at)
+                self._timing_trace[generation, source_tick] = job
             self._worker = threading.Thread(
-                target=self._run, args=(generation, infer, args, source_tick, captured_at), daemon=True
+                target=self._run, args=(generation, infer, args, source_tick, captured_at, job), daemon=True
             )
             self._worker.start()
             return True
 
-    def _run(self, generation, infer, args, source_tick, captured_at):
+    def _run(self, generation, infer, args, source_tick, captured_at, job):
         plan = None
         failure = None
-        started = time.monotonic()
+        if job is None:
+            started = time.monotonic()
+        else:
+            with self._condition:
+                started = time.monotonic()
+                job['started_at_s'] = started
         try:
             plan = infer(*args)
         except Exception as error:
             failure = error
+        finished = time.monotonic()
         timing = None if source_tick is None else PlanTiming(
-            source_tick, started if captured_at is None else captured_at, (time.monotonic() - started) * 1000
+            source_tick, started if captured_at is None else captured_at, (finished - started) * 1000
         )
         with self._condition:
+            outcome = 'invalidated'
             try:
                 if generation == self._generation:
                     if failure is None:
                         self.publish(generation, plan, timing=timing)
+                        outcome = 'stop' if self._stopped else 'plan'
                     else:
                         self._error = failure
+                        outcome = 'error'
             except Exception as error:
                 self._error = error
+                outcome = 'error'
             finally:
+                if job is not None:
+                    job.update(inference_finished_at_s=finished, completed_at_s=time.monotonic(),
+                               s2_ms=timing.s2_ms, outcome=outcome)
                 self._busy = False
                 self._condition.notify_all()
 

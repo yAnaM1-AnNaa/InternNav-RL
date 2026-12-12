@@ -22,6 +22,7 @@ from transformers import AutoProcessor
 from internnav.model.basemodel.internvla_n1.frame_embedding_cache import FrameEmbeddingCache
 from internnav.model.basemodel.internvla_n1.internvla_n1 import AnchorPrefixCache, InternVLAN1ForCausalLM
 from internnav.model.basemodel.internvla_n1.planning_memory import PlanningMemory
+from internnav.model.basemodel.internvla_n1.trajectory_noise import TrajectoryNoise
 from internnav.model.utils.trajectory_selection import TrajectorySelector
 from internnav.model.utils.visual_history import VisualHistory
 from internnav.model.utils.vln_utils import S2Output, split_and_clean, traj_to_actions
@@ -55,6 +56,17 @@ class InternVLAN1AsyncAgent:
         )
         self.model.eval()
         self.model.to(self.device)
+        self.query_order = os.getenv('INTERNVL_QUERY_ORDER', 'prefill')
+        if self.query_order not in ('prefill', 'answer_first'):
+            raise ValueError('INTERNVL_QUERY_ORDER must be prefill or answer_first')
+        self.reuse_answer_cache = os.getenv('INTERNVL_ANSWER_CACHE', '1') != '0'
+        self.s1_noise = TrajectoryNoise(os.getenv('INTERNVL_S1_NOISE', 'independent'))
+        self.s1_steps = int(os.getenv('INTERNVL_S1_EULER_STEPS', '10'))
+        if not 1 <= self.s1_steps <= 100:
+            raise ValueError('INTERNVL_S1_EULER_STEPS must be between 1 and 100')
+        if os.getenv('INTERNVL_VECTORIZED_VISION') == '1':
+            from internnav.model.basemodel.internvla_n1.vision_sdpa import install_vectorized_vision_sdpa
+            install_vectorized_vision_sdpa(self.model)
         self._trajectory_selector = TrajectorySelector.from_environment(self.device)
 
         self.processor = AutoProcessor.from_pretrained(args.model_path)
@@ -90,6 +102,8 @@ class InternVLAN1AsyncAgent:
 
         self._visual_history = VisualHistory()
         self._planning_memory = PlanningMemory.from_environment(self.model)
+        if self._planning_memory is not None and self.query_order == 'answer_first':
+            raise ValueError('The prefill memory adapter is incompatible with answer_first')
         self._s2_input_frames = []
         self._frame_embedding_cache = FrameEmbeddingCache()
         self._anchor_prefix_cache = AnchorPrefixCache() if os.getenv('INTERNVL_ENABLE_ANCHOR_PREFIX_CACHE') == '1' else None
@@ -117,6 +131,8 @@ class InternVLAN1AsyncAgent:
         self._tick_idx = 0
         self._previous_trajectory = None
         self._s1_inputs.reset()
+        if getattr(self, 's1_noise', None) is not None:
+            self.s1_noise.reset()
         if self._trajectory_selector is not None:
             self._trajectory_selector.reset()
         self.last_s2_idx = float('-inf')
@@ -361,6 +377,8 @@ class InternVLAN1AsyncAgent:
         t0 = time.time()
         with torch.no_grad():
             kwargs = dict(inputs, **cache_kwargs, max_new_tokens=128, do_sample=False)
+            if getattr(self, 'query_order', 'prefill') == 'answer_first':
+                kwargs.update(answer_first=True, reuse_answer_cache=self.reuse_answer_cache)
             if self._planning_memory is None:
                 outputs, trajectory_latents = self.model.generate_with_latents(**kwargs)
             else:
@@ -391,4 +409,11 @@ class InternVLAN1AsyncAgent:
     def step_s1(self, latent, rgb, depth, *, pose=None):
         selector = self._trajectory_selector
         selection_kwargs = {} if selector is None else {'trajectory_selector': selector, 'trajectory_pose': pose}
+        generator = getattr(self, '_s1_generator', None)
+        if generator is not None:
+            selection_kwargs['generator'] = generator
+        if getattr(self, 's1_noise', None) is not None and self.s1_noise.mode != 'independent':
+            selection_kwargs['trajectory_noise'] = self.s1_noise
+        if getattr(self, 's1_steps', 10) != 10:
+            selection_kwargs['num_inference_steps'] = self.s1_steps
         return self.model.generate_traj(latent, rgb, depth, **selection_kwargs)

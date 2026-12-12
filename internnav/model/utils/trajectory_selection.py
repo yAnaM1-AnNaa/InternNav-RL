@@ -162,12 +162,15 @@ class TrajectorySelector:
     def from_settings(cls, config, device, *, base_dir=Path(".")):
         if not isinstance(config, dict):
             raise ValueError("Expected a JSON trajectory configuration object")
-        for option in ("risk", "continuity"):
+        for option in ("risk", "continuity", "adaptive_prefix"):
             if option in config and not isinstance(config[option], dict):
                 raise ValueError(f"{option} must be a configuration object")
         risk_config = config.get("risk")
         continuity_config = config.get("continuity")
-        if risk_config is None and continuity_config is None:
+        adaptive_config = config.get("adaptive_prefix")
+        if adaptive_config is not None and continuity_config is not None:
+            raise ValueError("Choose only one continuity method")
+        if risk_config is None and continuity_config is None and adaptive_config is None:
             return None
         selector = cls()
         selector.samples = _positive_int(config, "samples", 128)
@@ -183,23 +186,32 @@ class TrajectorySelector:
             )
         selector.min_length_m = _number(config, "min_length_m", 0.05, minimum=0, maximum=1)
         selector.max_step_m = _number(config, "max_step_m", 0.5, minimum=0.05, maximum=5)
+        if adaptive_config is not None:
+            from .adaptive_prefix import AdaptivePrefixConfig
+            try:
+                selector.adaptive = AdaptivePrefixConfig(**adaptive_config)
+            except TypeError as error:
+                raise ValueError("Invalid adaptive_prefix settings") from error
         return selector
 
     def __init__(self):
         self.head = None
         self.risk = None
         self.continuity = None
+        self.adaptive = None
         self.samples = self.steps = None
         self.min_length_m = 0.05
         self.max_step_m = 0.5
         self.reset()
 
     def reset(self):
+        self.previous_pose = None
         self.previous = None
         self._current_grid = None
         self.stats = {}
 
     def block(self, reason, **details):
+        self.previous_pose = None
         self.previous = None
         self._current_grid = None
         self.stats = {"blocked": True, "reason": reason, **details}
@@ -242,7 +254,7 @@ class TrajectorySelector:
         paths = np.asarray(paths, dtype=np.float64)
         if paths.ndim != 3 or paths.shape[-1] != 2 or paths.shape[1] < 2:
             raise ValueError("Expected [candidate, waypoint, 2] paths anchored at the origin")
-        if self.continuity is not None:
+        if self.continuity is not None or self.adaptive is not None:
             try:
                 pose = np.asarray(pose, dtype=np.float64)
             except (TypeError, ValueError):
@@ -274,6 +286,34 @@ class TrajectorySelector:
             candidates, proposals = candidates[allowed], proposals[allowed]
             peak, mean, unknown = peak[allowed], mean[allowed], unknown[allowed]
         details["admissible"] = len(proposals)
+
+        if self.adaptive is not None:
+            from .adaptive_prefix import blend_prefix
+
+            # Risk gating applies both to individual paths and to the proposed
+            # average. Two clear paths may pass on opposite sides of an obstacle.
+            center = proposals.mean(axis=0)
+            fused = blend_prefix(center, proposals, pose, self.previous, self.previous_pose, self.adaptive,
+                                 min_length_m=self.min_length_m, max_step_m=self.max_step_m)
+            lengths = np.linalg.norm(np.diff(fused, axis=0), axis=1)
+            safe = lengths.max() <= self.max_step_m and lengths.sum() >= self.min_length_m
+            p = m = u = None
+            if safe and self.risk is not None:
+                p, m, u = (float(v[0]) for v in self._risk_metrics(fused[None], grid))
+                safe = (p < self.risk.threshold and u <= self.risk.max_unknown_fraction
+                        and p <= float(peak.max()) and m <= float(mean.max()))
+            if safe:
+                truncated = False
+                if self.risk is not None:
+                    fused, truncated = _cap_at_distance(fused, self.risk.horizon_m)
+                self.previous = fused @ _rotation(pose[2]).T + pose[:2]
+                self.previous_pose = pose.copy()
+                self._current_grid = grid if self.risk is not None else None
+                self.stats = dict(blocked=False, reason=None, selected=None, adaptive_prefix=True,
+                                  blended=not np.array_equal(center, fused), truncated=truncated,
+                                  prefix_error_m=None, peak_risk=p, mean_risk=m, unknown_fraction=u, **details)
+                return fused
+            details["adaptive_fallback"] = True
 
         # The medoid preference compares only admissible proposals, avoiding an average across routes.
         cost = np.linalg.norm(proposals[:, None] - proposals[None], axis=-1).mean(axis=(1, 2))
@@ -324,7 +364,8 @@ class TrajectorySelector:
         truncated = False
         if self.risk is not None:
             chosen, truncated = _cap_at_distance(chosen, self.risk.horizon_m)
-        if self.continuity is not None:
+        if self.continuity is not None or self.adaptive is not None:
+            self.previous_pose = pose.copy()
             self.previous = chosen @ _rotation(pose[2]).T + pose[:2]
         self._current_grid = grid if self.risk is not None else None
         self.stats = {
@@ -386,8 +427,7 @@ class TrajectorySelector:
         chosen = self.choose(paths, pose, grid)
         if chosen is None:
             return None
-        result = deltas[self.stats["selected"]].detach().clone()
-        if self.stats["blended"] or self.stats["truncated"]:
+        if self.stats["selected"] is None or self.stats["blended"] or self.stats["truncated"]:
             steps = np.diff(chosen, axis=0)
             moving = np.linalg.norm(steps, axis=1) > 1e-6
             heading = np.arctan2(steps[:, 1], steps[:, 0])
@@ -397,4 +437,6 @@ class TrajectorySelector:
             turns = (np.diff(headings, prepend=0.0) + np.pi) % (2 * np.pi) - np.pi
             output = np.column_stack((_XY_SCALE * steps, turns))
             result = torch.as_tensor(output, device=deltas.device, dtype=torch.float32)
+        else:
+            result = deltas[self.stats["selected"]].detach().clone()
         return result.unsqueeze(0)
