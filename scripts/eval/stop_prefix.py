@@ -73,11 +73,11 @@ def intervene(source, name):
     return row
 
 
-def compare(records, *, scenes=None):
+def compare(records, *, scenes=None, references=None):
     arms = {'direct': records}
     for name in ('travel5', 'spin'):
         arms[name] = {uid: intervene(row, name) for uid, row in records.items()}
-    result = summarize(arms, expected_scenes=scenes)
+    result = summarize(arms, expected_scenes=scenes, references=references)
     result['scope'] = 'STOP-only on identical recorded prefixes. No motion after intervention. No timing estimates.'
     for name in ('travel5', 'spin'):
         rows = arms[name]
@@ -95,7 +95,9 @@ def compare(records, *, scenes=None):
 
 
 def main():
+    from scripts.eval.reference_paths import reference_arguments, references
     parser = argparse.ArgumentParser(description=__doc__)
+    reference_arguments(parser)
     parser.add_argument('--direct', type=Path, required=True)
     parser.add_argument('--skip', type=int, default=0)
     parser.add_argument('--limit', type=int)
@@ -104,7 +106,8 @@ def main():
     args = parser.parse_args()
     if args.skip < 0 or (args.limit is not None and args.limit <= args.skip):
         parser.error('Invalid ranks')
-    result = compare(read_arm(args.direct, skip=args.skip, limit=args.limit), scenes=args.scenes)
+    result = compare(read_arm(args.direct, skip=args.skip, limit=args.limit), scenes=args.scenes,
+                     references=references(args))
     write_record(args.output, result)
     for name, entry in result['arms'].items():
         print(name, entry['successes'], entry.get('triggers'), entry.get('failures_at_trigger'),

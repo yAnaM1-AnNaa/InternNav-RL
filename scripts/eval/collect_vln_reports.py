@@ -74,12 +74,16 @@ def interactive(data):
         delta = scores[alias]['successes'] - scores[data['reference']]['successes']
         if delta != row['gained'] - row['lost']:
             raise ValueError('Inconsistent number of gains or losses')
+    keys = ('success', 'spl', 'ne_m', 'oracle_success')
+    if 'reference_paths' in data:
+        keys += ('ndtw', 'sdtw')
     paired = {k: dict(gained=v['gained'], lost=v['lost'],
                       **{m: dict(delta=v['difference'][m], ci95=v['ci95'][m])
-                         for m in ('success', 'spl', 'ne_m', 'oracle_success')})
+                         for m in keys})
               for k, v in data['paired'].items()}
+    metadata = {k: data[k] for k in ('reference_paths', 'bootstrap', 'min_start_m') if k in data}
     return dict(reference=data['reference'], episodes=data['episodes'], scenes=data['scenes'],
-                scene_sizes=data['scene_sizes'], scores=scores, paired=paired)
+                scene_sizes=data['scene_sizes'], scores=scores, paired=paired, **metadata)
 
 
 def timing(data):

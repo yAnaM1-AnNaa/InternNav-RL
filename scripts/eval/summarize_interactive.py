@@ -129,7 +129,7 @@ def pair_counts(records):
     return dict(counts)
 
 
-def summarize(arms, *, expected_scenes=None, seed=42, draws=10000, min_start_m=0.):
+def summarize(arms, *, expected_scenes=None, seed=42, draws=10000, min_start_m=0., references=None):
     if not arms or not min(map(len, arms.values())) or draws < 1:
         raise ValueError('Need nonempty data and positive resampling count')
     reference = next(iter(arms))
@@ -158,6 +158,8 @@ def summarize(arms, *, expected_scenes=None, seed=42, draws=10000, min_start_m=0
         raise ValueError('No task at the requested initial distance')
     scenes = sorted({baseline[k]['task']['scene'] for k in ids})
     columns = list(metrics(baseline[ids[0]]))
+    if references is not None:
+        columns.extend(('ndtw', 'sdtw'))
     scene_ids = np.array([baseline[k]['task']['scene'] for k in ids])
     indices = np.random.default_rng(seed).integers(0, len(scenes), (draws, len(scenes)))
 
@@ -167,9 +169,15 @@ def summarize(arms, *, expected_scenes=None, seed=42, draws=10000, min_start_m=0
     output = dict(reference=reference, min_start_m=min_start_m, total_episodes=len(baseline),
                   episodes=len(ids), scenes=len(scenes), scene_sizes=dict(Counter(scene_ids)),
                   bootstrap=dict(seed=seed, draws=draws, unit='scene'), arms={}, paired={})
+    if references is not None:
+        output['reference_paths'] = references.meta
     for name, records in arms.items():
         rows = [records[k] for k in ids]
-        table = np.array([[item[k] for k in columns] for item in map(metrics, rows)], dtype=float)
+        values = [metrics(r) for r in rows]
+        if references is not None:
+            for row, value in zip(rows, values):
+                value.update(references.score(row))
+        table = np.array([[item[k] for k in columns] for item in values], dtype=float)
         if not np.isfinite(table).all():
             raise ValueError('Non-finite metric')
         grouped = np.array([table[scene_ids == sc].mean(axis=0) for sc in scenes])
@@ -192,7 +200,9 @@ def summarize(arms, *, expected_scenes=None, seed=42, draws=10000, min_start_m=0
 
 
 def main():
+    from scripts.eval.reference_paths import reference_arguments, references
     parser = argparse.ArgumentParser(description=__doc__)
+    reference_arguments(parser)
     parser.add_argument('arms', nargs='+', help='Unique alias=directory, reference first')
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--scenes', type=int, help='Expected number of complete scenes')
@@ -210,14 +220,15 @@ def main():
         if not name or not folder or name in arms:
             parser.error('Specify distinct names and folders as name=folder')
         arms[name] = read_arm(Path(folder), skip=args.skip, limit=args.limit)
-    result = summarize(arms, expected_scenes=args.scenes, seed=args.seed, draws=args.draws, min_start_m=args.min_start_m)
+    result = summarize(arms, expected_scenes=args.scenes, seed=args.seed, draws=args.draws,
+                       min_start_m=args.min_start_m, references=references(args))
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False)+'\n', encoding='utf8')
     print('episodes', result['episodes'], 'scenes', result['scenes'])
     for arm, item in result['arms'].items():
         scores = item['macro']
-        print(arm, item['successes'], *(f'{k}={scores[k]:.4f}' for k in
-            ('success', 'spl', 'ne_m', 'oracle_success', 'moves', 's2', 'dit', 'plans')), item['statuses'])
+        keys = ('success', 'spl', 'ndtw', 'sdtw', 'ne_m', 'oracle_success', 'moves', 's2', 'dit', 'plans')
+        print(arm, item['successes'], *(f'{k}={scores[k]:.4f}' for k in keys if k in scores), item['statuses'])
 
 
 if __name__ == '__main__':
