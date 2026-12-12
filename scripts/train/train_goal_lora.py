@@ -94,6 +94,7 @@ def main():
     parser.add_argument('--episodes', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--epochs', type=int, default=1)
+    parser.add_argument('--outline', action='store_true', help='Learn the ordered subtask list from the start view')
     parser.add_argument('--contrastive-routes', type=Path, help='IROS train poses for paired completion ranking')
     parser.add_argument('--splits', type=Path, default=Path(__file__).parents[1] / 'eval/configs/iros_scene_split.json')
     parser.add_argument('--min-displacement-m', type=float, default=2.)
@@ -110,7 +111,15 @@ def main():
 
     from internnav.model.utils.goal_lora import GoalLoRA, load_goal_model
 
-    data = list(examples(args.episodes))
+    adapter_class = GoalLoRA
+    loader, prepare = examples, prepare_example
+    if args.outline:
+        if args.contrastive_routes:
+            parser.error('A fixed outline cannot supervise online completion')
+        from internnav.model.utils.route_outline import OutlineLoRA
+        from scripts.train.outline_examples import outline_examples, prepare_outline
+        adapter_class, loader, prepare = OutlineLoRA, outline_examples, prepare_outline
+    data = list(loader(args.episodes))
     if not data:
         raise ValueError('No training samples')
     torch.manual_seed(args.seed)
@@ -126,14 +135,14 @@ def main():
             parser.error('Paired training requires eligible terminal steps and a positive finite weight')
         tokens = action_tokens(processor.tokenizer)
         print(f'completion_pairs={len(pairs)} weight={args.contrast_weight} action_tokens={tokens}', flush=True)
-    adapter = GoalLoRA(model, args.rank)
+    adapter = adapter_class(model, args.rank)
     optimizer = torch.optim.AdamW(adapter.parameters(), lr=args.lr)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     for epoch in range(1, args.epochs + 1):
         order.shuffle(data)
         total = ranking = 0.0
         for count, example in enumerate(data, start=1):
-            batch, ids = prepare_example(processor, example, model.device)
+            batch, ids = prepare(processor, example, model.device)
             optimizer.zero_grad(set_to_none=True)
             with GoalLoRA.activate(adapter):
                 negative = pairs.get((example.episode_line, example.step_index))

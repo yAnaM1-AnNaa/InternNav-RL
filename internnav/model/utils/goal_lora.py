@@ -55,6 +55,8 @@ def _model_type(model):
 
 
 class GoalLoRA(nn.Module):
+    checkpoint_format = 'internnav-goal-v1'
+
     def __init__(self, model, rank):
         super().__init__()
         if rank < 1:
@@ -103,7 +105,7 @@ class GoalLoRA(nn.Module):
     def save(self, path):
         path = Path(path)
         payload = {
-            'format': 'internnav-goal-v1',
+            'format': self.checkpoint_format,
             'rank': self.rank,
             'model_type': self.model_type,
             'state': self.state_dict(),
@@ -120,8 +122,8 @@ class GoalLoRA(nn.Module):
     @classmethod
     def load(cls, model, path):
         payload = torch.load(path, map_location='cpu', weights_only=True)
-        if payload.get('format') != 'internnav-goal-v1':
-            raise ValueError('Expected an InternNav goal adapter')
+        if payload.get('format') != cls.checkpoint_format:
+            raise ValueError(f'Expected an InternNav goal adapter ({cls.checkpoint_format})')
         if payload.get('model_type') is not None and payload['model_type'] != _model_type(model):
             raise ValueError(f'Goal adapter was trained on {payload["model_type"]}, got {_model_type(model)}')
         adapter = cls(model, payload['rank'])

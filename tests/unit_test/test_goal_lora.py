@@ -29,6 +29,37 @@ class SmallDecoder(nn.Module):
         return SimpleNamespace(logits=logits)
 
 
+def test_outline_checkpoint_does_not_load_as_stepwise_adapter(tmp_path):
+    from internnav.model.utils.route_outline import OutlineLoRA
+    model = SmallDecoder()
+    dest = tmp_path / 'weights.pt'
+    for acquired, wrong in ((GoalLoRA, OutlineLoRA), (OutlineLoRA, GoalLoRA)):
+        acquired(model, 2).save(dest)
+        assert type(acquired.load(model, dest)) is acquired
+        with pytest.raises(ValueError, match='adapter'):
+            wrong.load(model, dest)
+
+
+def test_outline_only_exposes_first_view_and_complete_ordered_answer(tmp_path):
+    from internnav.model.utils.route_outline import parse_outline
+    from scripts.train.outline_examples import outline_examples
+    episode = dict(goal='Go left and stop at the window.', steps=[
+        dict(target='NEXT Turn left.', image='first.png', outcome='stop'),
+        dict(target='NEXT Stop at the window.', image='future.png', outcome='stop'),
+        dict(target='DONE', image='final.png'),
+    ])
+    path = tmp_path / 'routes.jsonl'
+    path.write_text(json.dumps(episode), encoding='utf8')
+    example, = outline_examples(path)
+    assert example.image == tmp_path / 'first.png' and example.history == []
+    assert parse_outline(example.target) == ['Turn left.', 'Stop at the window.']
+    for bad in ([], ['STOP.'], ['DONE'], [True], ['Go.']*7, ['Go.', 'NEXT Turn'], ['<image>'], ['Go.\nWait.']):
+        with pytest.raises(ValueError):
+            parse_outline(json.dumps(bad))
+    with pytest.raises(ValueError):
+        parse_outline(example.target[:-1])
+
+
 def test_trained_adapter_roundtrip_and_scope(tmp_path):
     torch.manual_seed(0)
     base = SmallDecoder().eval().requires_grad_(False)
