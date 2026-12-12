@@ -77,6 +77,7 @@ def interactive(data):
         if delta != row['gained'] - row['lost']:
             raise ValueError('Inconsistent number of gains or losses')
     keys = ('success', 'spl', 'ne_m', 'oracle_success')
+    keys += tuple(k for k in ('strict_1m', 's2') if k in scores[data['reference']]['macro'])
     if 'reference_paths' in data:
         keys += ('ndtw', 'sdtw')
     paired = {k: dict(gained=v['gained'], lost=v['lost'],

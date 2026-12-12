@@ -82,7 +82,7 @@ td,th{padding:6px}footer{font-size:12px}}
 </section>
 <section id="notes">
  <h2>如何读这些结果</h2>
- <p>子任务文本比对在专家录像上进行。闭环导航由策略选择动作并改变下一帧，在目标半径内明确结束才计成功。R2R 和 Habitat-GS 使用 3 m，人工短目标使用 1.5 m。各组共享部分路线和场景，不能把组数当成独立复现次数。</p>
+ <p>子任务文本比对在专家录像上进行。闭环导航由策略选择动作并改变下一帧，在目标半径内明确结束才计成功。R2R 和 Habitat-GS 使用 3 m。人工短目标的公寓、城堡和画室分别使用 1.5、2 和 0.75 m。各组共享部分路线和场景，不能把组数当成独立复现次数。</p>
  <p>查询顺序的首批结果用于探索。第二批使用没有重复的路线，仍与首批共享场景。部分试验只在预填充顺序下运行，请对照表中给出的查询设置。导航为数据子集上的模拟实验，尚未进行实机试验。</p>
  <div id="weights" hidden><h3>本地 LoRA 权重</h3><div id="files"></div><small>校验值为 SHA-256。推理需另备 InternVLA-N1-DualVLN 基座。</small></div>
 </section>
@@ -104,7 +104,9 @@ const metrics={
  ne_m:['NE','结束时距目标的测地距离，单位为米。越低越好。'],
  oracle_success:['曾到达','只要进入过目标范围就计入，随后走远也仍计入。'],
  ndtw:['nDTW','按照密集参考路径测量行进位置和先后顺序的相似度。'],
- sdtw:['sDTW','成功回合保留 nDTW，其他回合记零。']
+ sdtw:['sDTW','成功回合保留 nDTW，其他回合记零。'],
+ strict_1m:['1 m SR','仅统计在目标 1 m 内的明确停车，其他指标仍使用 3 m。'],
+ s2:['S2 次数','每条路线的导航模型调用次数，含下视追问，不含高层拆分。调用较少也可能源于过早退出。']
 }
 const names={direct:'原指令直达',lora:'逐步 LoRA',history_free:'无高层历史',guide:'人工分段',sentence:'按句拆分',
  coverage:'覆盖记忆',limited:'方向约束',answer:'回答后查询',track:'双块跟踪',outline:'起点清单',rewrite:'按清单直达',
@@ -119,13 +121,13 @@ let metric='success'
 function draw(change=true){
  const key=selector.value,g=info.groups[key],arms=Object.keys(g.arms)
  if(!g.metrics.includes(metric))metric='success'
- const base=g.arms[g.ref],m=metric,isNE=m==='ne_m',percent=m==='success'||m==='oracle_success'
- const value=x=>percent?pct(x):isNE?x.toFixed(2)+' m':x.toFixed(3)
- const diff=x=>signed(percent?100*x:x,percent||isNE?2:3)
- const effect=x=>Math.abs(x)<1e-11?'':(x>0)!==isNE?'good':'bad'
+ const base=g.arms[g.ref],m=metric,isNE=m==='ne_m',calls=m==='s2',percent=['success','oracle_success','strict_1m'].includes(m)
+ const value=x=>percent?pct(x):isNE?x.toFixed(2)+' m':calls?x.toFixed(2):x.toFixed(3)
+ const diff=x=>signed(percent?100*x:x,percent||isNE||calls?2:3)
+ const effect=x=>calls||Math.abs(x)<1e-11?'':(x>0)!==isNE?'good':'bad'
  const family=({r2r:'R2R · val_unseen',landmarks:'人工短目标',gs:'Habitat-GS · val'})[g.dataset]||g.dataset
- const radius=g.dataset==='landmarks'?'1.5':'3'
- const scale=isNE?Math.max(1,...arms.map(a=>Math.ceil(g.arms[a].macro[m]))):1
+ const radius=g.dataset==='landmarks'?'0.75–2':'3'
+ const scale=isNE||calls?Math.max(1,...arms.map(a=>Math.ceil(g.arms[a].macro[m]))):1
  el('metrics').replaceChildren()
  for(const k of g.metrics){
   const btn=add('button',el('metrics'),metrics[k][0])
@@ -134,7 +136,7 @@ function draw(change=true){
  }
  el('key').textContent=key
  el('cohort').textContent=[family,g.episodes+' 个配对任务',Object.keys(g.sizes).length+' 个场景','目标半径 '+radius+' m'].join('　/　')
- el('sample').textContent=metrics[m][1]+(isNE?' 柱长范围 0–'+scale+' m。':' 柱长范围 0–1，越高越好。')
+ el('sample').textContent=metrics[m][1]+(calls?' 柱长范围 0–'+scale+' 次。':isNE?' 柱长范围 0–'+scale+' m。':' 柱长范围 0–1，越高越好。')
  const jump=el('open')
  jump.hidden=!g.replay
  jump.textContent=g.subset==='_long'?'打开整批轨迹 ↗':'查看轨迹 ↗'
@@ -145,7 +147,7 @@ function draw(change=true){
   const x=g.arms[a],row=add('div',el('scores'),'','score'+(a===g.ref?' ref':''))
   const left=add('div',row,'')
   add('strong',left,({answer:'原指令直达',answer_lora:'逐步 LoRA',answer_sentence:'按句拆分'})[a]||name(a))
-  add('small',left,[order(x.order),'成功 '+x.correct+'/'+g.episodes].filter(Boolean).join(' · '))
+  add('small',left,[order(x.order),'主指标成功 '+x.correct+'/'+g.episodes].filter(Boolean).join(' · '))
   const bar=add('div',row,'','bar')
   add('div',bar,'','fill').style.width=(100*x.macro[m]/scale)+'%'
   add('span',row,value(x.macro[m]),'value')
@@ -156,11 +158,11 @@ function draw(change=true){
   }else{
    const d=x.macro[m]-base.macro[m],ci=x.ci[m]
    add('span',cell,diff(d)+'  ['+ci.map(diff).join(', ')+']','delta '+effect(d))
-   add('small',cell,'新增成功 '+x.gained+' 条 · 失去 '+x.lost+' 条')
+   add('small',cell,'主指标新增成功 '+x.gained+' 条 · 失去 '+x.lost+' 条')
   }
  }
  el('explanation').textContent='分数按场景等权平均，成功数按任务计数。'+(percent?'差值和区间单位为百分点。':isNE?'差值和区间单位为米。':'')+
-  '区间来自 '+g.bootstrap.draws.toLocaleString('en-US')+' 次配对场景重抽样。'
+  '区间来自 '+g.bootstrap.draws.toLocaleString('en-US')+' 次配对场景重抽样。'+(m==='strict_1m'?' 新增与失去的成功数按原 3 m 标准计。':'')
  const note=key.includes('contact')?'受阻两次才干预，触发前重放动作，触发后重新渲染并执行。':
   g.subset==='_stops'?'在原轨迹第一次满足规则时提前停车，按当时位置重新评分。':
   g.dataset==='gs'?'含米数与转向的指令可让无视觉规则直接获益。直走组发出 20 次前进指令。':

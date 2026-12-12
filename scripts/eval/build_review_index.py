@@ -9,7 +9,7 @@ from scripts.eval.collect_vln_reports import interactive
 from scripts.eval.rescore_rollouts import layout
 
 DOCS = Path(__file__).resolve().parents[2] / 'docs/dualvln'
-METRICS = ('success', 'spl', 'ne_m', 'oracle_success', 'ndtw', 'sdtw')
+METRICS = ('success', 'spl', 'ne_m', 'oracle_success', 'ndtw', 'sdtw', 'strict_1m', 's2')
 PAGES = {'landmarks': 'landmark_main', 'ce_limited': 'ce_motion'}
 TITLES = {
     'ce_order': '查询顺序 · 首批直达', 'ce_extra_order': '查询顺序 · 复核直达',
@@ -28,9 +28,11 @@ TITLES = {
 
 
 def compact(report, source=None):
-    """Only export the matched aggregate and six metrics. No model or image locations."""
+    """Only export the matched aggregate. No model or image locations."""
     ref = report['reference']
     metrics = [k for k in METRICS if k in report['scores'][ref]['macro']]
+    if report['scores'][ref]['config']['dataset'] == 'landmarks' and 'strict_1m' in metrics:
+        metrics.remove('strict_1m')
     paired = report['paired']
     groups = {}
     if source is not None and interactive(source) != report:
