@@ -60,7 +60,7 @@ def generate_decision(model, processor, batch):
 
 @torch.no_grad()
 def completion_evidence(model, processor, batch):
-    """Contrast DONE with NEXT under an otherwise identical prompt and a gray view."""
+    """Return DONE minus NEXT at the initial generation position for one view."""
     done, next_step = [processor.tokenizer.encode(text, add_special_tokens=False)[0]
                        for text in ('DONE', 'NEXT Walk')]
     if done == next_step:
@@ -85,23 +85,34 @@ class GoalPlanner:
             self.model, self.processor = policy.model, policy.processor
         weights = os.getenv('INTERNVL_GOAL_LORA')
         self.adapter = GoalLoRA.load(self.model, weights) if weights else None
-        self.verify_done = os.getenv('INTERNVL_VERIFY_GOAL_DONE') == '1'
+        mode = os.getenv('INTERNVL_VERIFY_GOAL_DONE', '0')
+        if mode not in ('0', '1', 'gray', 'previous'):
+            raise ValueError('INTERNVL_VERIFY_GOAL_DONE expects 0, 1, gray or previous')
+        self.verify_done = mode != '0'
+        self.previous_control = mode == 'previous'
         self.last_evidence = None
 
     @torch.no_grad()
-    def __call__(self, goal, history, rgb):
+    def __call__(self, goal, history, rgb, *, previous_rgb=None):
         batch = encode_goal(self.processor, goal, history, Image.fromarray(rgb), self.model.device)
         self.last_evidence = None
         with GoalLoRA.activate(self.adapter):
             answer = generate_decision(self.model, self.processor, batch)
             if self.verify_done and answer.strip() == 'DONE':
-                gray = encode_goal(self.processor, goal, history, Image.new('RGB', (384, 384), (128,)*3),
-                                   self.model.device)
+                previous = getattr(self, 'previous_control', False)
+                if previous and previous_rgb is None:
+                    # The first decision has no earlier attempt to compare against.
+                    self.last_evidence = dict(control='previous', available=False, confirmed=None)
+                    return 'BLOCKED' if history else answer
+                image = Image.fromarray(previous_rgb) if previous else Image.new('RGB', (384, 384), (128,)*3)
+                counterfactual = encode_goal(self.processor, goal, history, image, self.model.device)
                 observed = completion_evidence(self.model, self.processor, batch)
-                control = completion_evidence(self.model, self.processor, gray)
+                control = completion_evidence(self.model, self.processor, counterfactual)
                 valid = math.isfinite(observed) and math.isfinite(control)
-                self.last_evidence = dict(observed=observed if valid else None, gray=control if valid else None,
+                label = 'previous' if previous else 'gray'
+                self.last_evidence = dict(observed=observed if valid else None, control=label, available=True,
                                           confirmed=valid and observed > control)
+                self.last_evidence[label] = control if valid else None
                 if not self.last_evidence['confirmed']:
                     # A rejection is an abstention. Never start a new motion by force.
                     return 'BLOCKED'
@@ -135,6 +146,7 @@ class GoalTask:
         self.active = None
         self.planning_ms = []
         self.completion_checks = []
+        self._attempt_start = None
         self.holds = 0
         if self.mode == 'direct':
             self.active = self.goal
@@ -180,7 +192,10 @@ class GoalTask:
         start = clock()
         if self.update(start):
             return
-        answer = planner(self.goal, self.history[-8:], rgb)
+        # The planner can be shared across environments. Keep visual state per task.
+        use_previous = getattr(planner, 'previous_control', False) is True
+        kwargs = {'previous_rgb': self._attempt_start} if use_previous else {}
+        answer = planner(self.goal, self.history[-8:], rgb, **kwargs)
         check = getattr(planner, 'last_evidence', None)
         if isinstance(check, dict):
             self.completion_checks.append(dict(check))
@@ -206,6 +221,7 @@ class GoalTask:
         ):
             self.status = 'repeated_plan'
             return
+        self._attempt_start = rgb.copy() if use_previous else None
         self.active = step
         self.step_deadline = min(self.deadline, now + self.budget)
         self.step_outcomes[str(len(self.history) + 1)] = 'pending'

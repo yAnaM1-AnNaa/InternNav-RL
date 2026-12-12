@@ -41,6 +41,7 @@ def test_rescoring_uses_frozen_prompts_and_exact_done_with_strict_evidence_thres
     assert [row['original_done'] for row in scored] == [True, False, True]
     assert [row['gated_done'] for row in scored] == [False, False, True]
     assert [row['s_delta'] for row in scored] == [0, 5, 1]
+    assert all('s_previous' not in row for row in scored)
     assert len(observed) == 6
     for row, current, gray in zip(rows, observed[::2], observed[1::2], strict=True):
         assert current[:2] == gray[:2] == (row['input_goal'], row['history'])
@@ -48,11 +49,45 @@ def test_rescoring_uses_frozen_prompts_and_exact_done_with_strict_evidence_thres
         assert gray[2] is None
 
 
+def test_previous_view_uses_prior_image_with_current_prompt_and_keeps_first_done():
+    rows = [logged_row(1, generated='DONE'), logged_row(0, line=2, scene='s2', generated='DONE'),
+            logged_row(0), logged_row(2, target='DONE', generated='DONE'),
+            logged_row(1, line=2, scene='s2', target='DONE', generated='DONE')]
+    seen = []
+    for index, row in enumerate(rows):
+        row['input_goal'] = f'goal {index}'
+        row['history'] = [dict(step=f'attempt {index}', outcome='stop')]
+
+    def score(prompts):
+        seen.extend(prompts)
+        assert len(prompts) <= 2
+        return [int(goal.split()[-1]) + (int(image.stem) if image is not None else 8)
+                for goal, _, image in prompts]
+
+    observed = list(evidence.rescore(rows, score, batch_size=2, previous_view=True))
+    assert [row['s_previous'] for row in observed] == [0, None, None, 4, 4]
+    assert [row['s_step_delta'] for row in observed] == [1, None, None, 1, 1]
+    assert [row['step_gated_done'] for row in observed] == [True, True, False, True, True]
+    previous_rows = [(0, 2), (3, 0), (4, 1)]
+    for current, previous in previous_rows:
+        prior = rows[previous]['reference_image']
+        assert observed[current]['previous_image'] == prior
+        assert any(goal == rows[current]['input_goal'] and history == rows[current]['history']
+                   and image is not None and image.as_posix() == prior for goal, history, image in seen)
+    previous_fields = {'previous_image', 's_previous', 's_step_delta', 'step_gated_done'}
+    assert [{key: value for key, value in row.items() if key not in previous_fields} for row in observed] == list(
+        evidence.rescore(rows, score, batch_size=2),
+    )
+
+
 def test_completion_and_terminal_auroc_distinguish_early_missed_and_corrected():
     def scored(step, current, gray, original, *, line=1, scene='s1', terminal=False):
+        previous = None if step == 0 else 1.0
         return dict(logged_row(step, line=line, scene=scene, target='DONE' if terminal else 'NEXT'),
                     s_current=current, s_gray=gray, s_delta=current - gray,
-                    original_done=original, gated_done=original and current > gray)
+                    original_done=original, gated_done=original and current > gray,
+                    s_previous=previous, s_step_delta=None if previous is None else current - previous,
+                    step_gated_done=original and (previous is None or current > previous))
 
     rows = [scored(0, 4, 5, True), scored(1, 0, 1, False), scored(2, 3, 0, True, terminal=True),
             scored(0, 4, 5, False, line=2, scene='s2'), scored(1, 3, 0, False, line=2, scene='s2', terminal=True)]
@@ -72,6 +107,63 @@ def test_completion_and_terminal_auroc_distinguish_early_missed_and_corrected():
     assert excluding_first['route_macro_differences_vs_current']['s_delta']['paired_routes'] == 1
     assert excluding_first['route_macro_differences_vs_current']['s_delta']['ci95'] is None
     assert evidence.auroc([dict(row, s_current=0) for row in rows], 's_current') == 0.5
+    previous = evidence.summarize({'A.pt': rows}, replicates=500, seed=0, previous_view=True)['conditions'][0]
+    assert 's_previous' not in previous['terminal_detection']['all_frames']['pooled_frame_auroc']
+    common = previous['terminal_detection']['excluding_first_frame']
+    assert common['pooled_frame_auroc'] == dict(s_current=1, s_gray=0, s_delta=1, s_previous=0.5, s_step_delta=1)
+    assert common['route_macro_step_delta_vs_gray_delta'] == dict(delta=0, paired_routes=1, paired_scenes=1, ci95=None)
+
+
+def test_stop_on_first_rejection_partitions_routes_and_cannot_recover_later():
+    def frame(line, scene, step, original=False, gray=False, previous=False, terminal=False):
+        return dict(logged_row(step, line=line, scene=scene, target='DONE' if terminal else 'NEXT'),
+                    s_current=2, s_gray=1 if gray else 2, s_delta=int(gray),
+                    original_done=original, gated_done=original and gray,
+                    s_previous=None if step == 0 else 1 if previous else 2,
+                    s_step_delta=None if step == 0 else int(previous),
+                    step_gated_done=original and (step == 0 or previous))
+
+    rows = [
+        frame(1, 's1', 0), frame(1, 's1', 1, original=True, previous=True),
+        frame(1, 's1', 2, original=True, gray=True, previous=True, terminal=True),
+        frame(2, 's1', 0), frame(2, 's1', 1, original=True, gray=True, previous=True, terminal=True),
+        frame(3, 's2', 0, original=True, gray=True), frame(3, 's2', 1, terminal=True),
+        frame(4, 's2', 0), frame(4, 's2', 1, terminal=True),
+    ]
+    summary = evidence.summarize({'A.pt': rows}, replicates=500, seed=0, previous_view=True)['conditions'][0]
+    stops = summary['stop_on_first_done']
+    assert stops['gated_done']['route_macro'] == dict(
+        correct=0.25, false_accept_before_endpoint=0.25, abstained_first_done=0.25,
+        missed_no_done=0.25, accepted_precision=0.5,
+    )
+    assert stops['step_gated_done']['route_macro'] == dict(
+        correct=0.25, false_accept_before_endpoint=0.5, abstained_first_done=0,
+        missed_no_done=0.25, accepted_precision=0.25,
+    )
+    for values in stops.values():
+        assert sum(values['route_macro'][outcome] for outcome in evidence.STOP_OUTCOMES) == 1
+        assert values['routes_with_accepted_precision'] == 2
+    assert summary['completion']['gated_done']['first_done_at_endpoint_rate'] == 0.5
+    contrasts = {(item['baseline'], item['comparison']): item['metrics'] for item in summary['stop_on_first_done_differences']}
+    assert contrasts['gated_done', 'step_gated_done']['false_accept_before_endpoint'] == dict(
+        delta=0.25, paired_routes=2, paired_scenes=2, ci95=[0, 0.5],
+    )
+    assert contrasts['original_done', 'gated_done']['accepted_precision'] == dict(
+        delta=0.25, paired_routes=2, paired_scenes=2, ci95=[0, 0.5],
+    )
+    agreement = summary['first_done_gate_agreement']
+    assert agreement['before_endpoint']['episodes'] == 1
+    assert agreement['before_endpoint']['route_macro']['previous_accept_only'] == 1
+    assert agreement['at_endpoint']['episodes'] == 1
+    assert agreement['at_endpoint']['route_macro']['both_accept'] == 1
+
+
+def test_accepted_precision_is_undefined_for_a_route_without_acceptances():
+    rows = [dict(logged_row(0, generated='DONE'), original_done=True, gated_done=False),
+            dict(logged_row(1, target='DONE'), original_done=False, gated_done=False)]
+    metrics = evidence.stop_on_first_done(evidence.episode_rows(rows), 'gated_done')['s1', 'r1']
+    assert metrics['abstained_first_done'] == 1
+    assert metrics['accepted_precision'] is None
 
 
 def test_adapter_path_match_accepts_different_roots_and_rejects_ambiguous_sources(tmp_path):
@@ -124,7 +216,8 @@ def test_actual_model_batched_last_logits_match_single_prompt_scores(model, monk
     assert not model.lm_head._forward_pre_hooks
 
 
-def test_cli_reads_images_from_working_directory_and_preserves_adapter_histories(tmp_path, monkeypatch):
+@pytest.mark.parametrize('previous_view', [False, True])
+def test_cli_reads_images_from_working_directory_and_preserves_adapter_histories(tmp_path, monkeypatch, previous_view):
     from internnav.model.basemodel.internvla_n1 import vision_sdpa
 
     monkeypatch.chdir(tmp_path)
@@ -162,19 +255,27 @@ def test_cli_reads_images_from_working_directory_and_preserves_adapter_histories
     monkeypatch.setattr(vision_sdpa, 'install_vectorized_vision_sdpa', installed.append)
     monkeypatch.setattr(evidence, 'score_batch', score)
     output, summary = tmp_path / 'scores.jsonl', tmp_path / 'summary.json'
+    flags = ['--previous-view'] if previous_view else []
     monkeypatch.setattr(sys, 'argv', ['goal_evidence', '--model', 'model', '--adapter', 'A.pt', '--adapter', 'B.pt',
                                     '--predictions', str(predictions), '--output', str(output), '--summary', str(summary),
-                                    '--batch-size', '3', '--vectorized-vision'])
+                                    '--batch-size', '3', '--vectorized-vision', *flags])
 
     evidence.main()
 
     assert installed == [model]
-    assert seen == [('A', 3), ('A', 1), ('B', 3), ('B', 1)]
+    expected_batch_sizes = [3, 1, 1] if previous_view else [3, 1]
+    assert seen == [(name, size) for name in ('A', 'B') for size in expected_batch_sizes]
     rows = [json.loads(line) for line in output.read_text(encoding='utf-8').splitlines()]
     assert [row['gated_done'] for row in rows] == [False, True, False, False]
     assert [row['s_gray'] for row in rows] == [128] * 4
     assert [row['s_current'] for row in rows] == [15, 200] * 2
+    if previous_view:
+        assert [row['s_previous'] for row in rows] == [None, 15] * 2
+        assert [row['s_step_delta'] for row in rows] == [None, 185] * 2
+        assert [row['step_gated_done'] for row in rows] == [True, True, False, False]
     results = json.loads(summary.read_text(encoding='utf-8'))
+    assert results['previous_view'] is previous_view
     assert results['reference_adapter'] == 'A.pt'
     assert results['conditions'][0]['completion']['gated_done']['first_done_at_endpoint_rate'] == 1
     assert results['conditions'][1]['completion']['gated_done']['missed_done_rate'] == 1
+    assert results['conditions'][0]['stop_on_first_done']['gated_done']['route_macro']['abstained_first_done'] == 1
