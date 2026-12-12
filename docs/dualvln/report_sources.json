@@ -12,12 +12,17 @@
     "dispersion": "dispersion",
     "handoff_windows": "window",
     "gs_instruction_controls": "gs_controls/summary",
-    "drift": "drift/summary"
+    "drift": "drift/summary",
+    "transfer": "transfer",
+    "fgr_fit": "fgr_split/training",
+    "fgr_compare": "fgr_split/summary"
   },
   "weights": [
     "round3/outline.pt",
     "round3/boundary.json",
-    "round3/source_outline.pt"
+    "round3/source_outline.pt",
+    "round3/fgr_split/small.json",
+    "round3/fgr_split/large.json"
   ],
   "rollouts": {
     "landmarks": {

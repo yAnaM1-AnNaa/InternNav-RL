@@ -45,3 +45,67 @@ def prepare_outline(processor, example, device):
     with Image.open(example.image) as image:
         batch = encode_outline(processor, example.goal, image, device)
     return batch, torch.tensor([[*ids, eos]], device=device)
+
+
+def fgr_steps(goal, clauses):
+    """Return source-preserving targets, or an explicit reason the execution protocol cannot encode them."""
+    if len(clauses) > 6:
+        return None, 'over_six'
+    cuts = project(goal, clauses)
+    if None in cuts:
+        return None, 'unprojected'
+    steps = [' '.join(span['text'].split()) for span in partition(goal, cuts)]
+    try:
+        generated = parse_outline(json.dumps(steps, ensure_ascii=False))
+    except ValueError:
+        return None, 'protocol'
+    if generated != steps or WORD.findall(' '.join(steps)) != WORD.findall(goal):
+        raise ValueError('Instruction words changed during clause projection')
+    return generated, None
+
+
+def fgr_examples(path, *, clauses, splits):
+    """Use an existing IROS train image list with original FGR2R clause supervision."""
+    import ast
+    import hashlib
+    from collections import Counter
+    training = set(json.loads(splits.read_bytes())['train'])
+    if hashlib.sha256(clauses.read_bytes()).hexdigest() != (
+            '703837ee87a14d1b1fcb7d5bd6ce261faacc82e0d911a16396792cfa53d54fbc'):
+        raise ValueError('Expected the registered original FGR2R train file')
+
+    def normalize(text):
+        return ' '.join(text.casefold().split())
+
+    lookup = {}
+    for row in json.loads(clauses.read_bytes()):
+        if row['scan'] not in training:
+            continue
+        groups = row['new_instructions']
+        if isinstance(groups, str):
+            groups = ast.literal_eval(groups)
+        if len(row['instructions']) != len(groups):
+            continue
+        for text, steps in zip(row['instructions'], groups, strict=True):
+            key = row['scan'], str(row['path_id']), normalize(text)
+            if key in lookup:
+                raise ValueError('Ambiguous clause supervision')
+            lookup[key] = [' '.join(s) for s in steps]
+    dropped = Counter()
+    seen = set()
+    for i, line in enumerate(path.read_text(encoding='utf8').splitlines(), 1):
+        row = json.loads(line)
+        goal = row['goal'].strip()
+        key = row['scene_id'], str(row['route_id']), normalize(goal)
+        if key in seen or key not in lookup:
+            raise ValueError(f'Missing or repeated training instruction on line {i}')
+        seen.add(key)
+        image = path.parent/row['steps'][0]['image']
+        if not image.resolve().is_relative_to(path.parent.resolve()):
+            raise ValueError('Start view must stay inside the training directory')
+        steps, reason = fgr_steps(goal, lookup[key])
+        if reason:
+            dropped[reason] += 1
+            continue
+        yield GoalExample(goal, [], image, json.dumps(steps, ensure_ascii=False), i, 0)
+    print('FGR matched', len(seen), 'excluded from training', dict(dropped), flush=True)

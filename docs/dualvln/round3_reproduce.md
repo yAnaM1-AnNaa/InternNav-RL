@@ -218,6 +218,22 @@ python -m scripts.eval.score_clause_transfer --episodes data/n1/val_unseen.json.
   --output "$R3/transfer.json"
 ```
 
+下面是独立的 FGR2R 训练对照。评分时把上面的输入任务原件放在 `$R3/raw/val_unseen.json.gz`。先准备预留指令，训练进程仅加载 G2 训练图片与 FGR2R 训练集，预测进程不读取分类器或验证标注。
+
+```bash
+python -m scripts.train.fit_fgr_boundaries --train data/iros/FGR2R_train.json \
+  --dev data/g2/dev.full.jsonl --exclude data/g2/test.full.jsonl data/g3/test.full.jsonl \
+  --starts "$R3/ce_starts/starts.jsonl" --output "$R3/fgr_split"
+python -m scripts.eval.score_fgr_boundaries --root "$R3" --clauses data/iros/FGR2R_val_unseen.json
+python -m scripts.eval.score_clause_adapter --root "$R3" --prepare
+python -u -m scripts.train.train_goal_lora --model "$MODEL" --episodes data/g2/train.full.jsonl \
+  --output "$R3/fgr_outline.pt" --outline --fgr-clauses data/iros/FGR2R_train.json \
+  --rank 8 --epochs 2 --lr 5e-5 --seed 42 --log-every 100
+python -u -m scripts.eval.predict_start_outlines --model "$MODEL" --source "$R3/fgr_outline.pt" \
+  --starts "$R3/ce_starts/held.jsonl" --output "$R3/fgr_predict" --batch-size 24 --resume
+python -m scripts.eval.score_clause_adapter --root "$R3" --clauses data/iros/FGR2R_val_unseen.json
+```
+
 ## 历史选择、轨迹和频率
 
 `sets` 沿用上面的两份完整留出指令清单。使用[之前的轨迹回放](protocol.md)中保存的增量。第一组是开发集，只用于检查。三组评价输出按首批、独立场景、首批换种子的顺序保存。保留 4 动作的配置见 [nextdit_preserve_block.json](../../scripts/eval/configs/nextdit_preserve_block.json)。

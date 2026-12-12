@@ -109,3 +109,38 @@ def test_excluding_one_language_variant_excludes_the_route(tmp_path):
     assert all((t.scene, t.route) in found for t in tasks)
     with pytest.raises(ValueError, match='Overlapping'):
         excluded_routes([tmp_path, tmp_path], mapping)
+
+
+def test_training_excludes_overlap_and_mismatched_clause_counts():
+    from scripts.train.fit_fgr_boundaries import split_examples
+
+    def row(scene, key, text):
+        return dict(scan=scene, path_id=key, instructions=[text], new_instructions=[[['walk'], ['stop']]])
+
+    rows = [row('train', 1, 'Walk and stop.'), row('held', 2, 'Walk ahead, stop.'),
+            row('dev', 3, 'Walk now then stop.'), row('train', 4, 'WALK now then   stop.'),
+            row('train', 5, 'Walk once then stop.'), dict(row('train', 6, 'Walk.'), new_instructions=[])]
+    a, b, counts = split_examples(rows, {'held'}, {'dev'}, {'walk once then stop.'})
+    assert len(a) == len(b) == 1 and a[0]['splits'] == [1]
+    assert counts == dict(held_scenes=1, duplicate_dev_text=1, duplicate_held_text=1, inconsistent_count=1)
+    with pytest.raises(ValueError, match='Duplicate'):
+        split_examples(rows + rows[:1], {'held'}, {'dev'}, set())
+
+
+def test_original_clause_targets_reject_unrepresentable_steps():
+    from scripts.train.outline_examples import fgr_steps
+    target, error = fgr_steps('Walk ahead and stop near the entrance.', ['Walk ahead', 'stop near the entrance'])
+    assert not error and target == ['Walk ahead', 'and stop near the entrance.']
+    assert fgr_steps('Walk and stop.', ['Walk', 'stop'])[1] is None
+    assert fgr_steps('Walk. Stop.', ['walk', 'stop'])[1] == 'protocol'
+    assert fgr_steps('Walk a bit.', ['walk', 'east door'])[1] == 'unprojected'
+    assert fgr_steps('Walk a bit.', ['x']*7)[1] == 'over_six'
+
+
+def test_single_adapter_outputs_cannot_be_substituted_for_paired_outputs():
+    from scripts.eval.predict_start_outlines import verify_rows
+    source = dict(uid='s/1', sha256='a')
+    row = dict(source, answers={'source': '[]', 'gray': '[]'})
+    verify_rows([source], [row], paired=False)
+    with pytest.raises(ValueError, match='Unmatched'):
+        verify_rows([source], [row])

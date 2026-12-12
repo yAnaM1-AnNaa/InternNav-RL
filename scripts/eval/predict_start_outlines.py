@@ -48,11 +48,12 @@ def rgb(path, expected):
         return image.copy()
 
 
-def verify_rows(rows, predictions):
+def verify_rows(rows, predictions, *, paired=True):
+    expected = {'original', 'source', 'gray'} if paired else {'source', 'gray'}
     if len(predictions) > len(rows):
         raise ValueError('Too many predictions')
     for row, item in zip(rows, predictions):
-        if (set(item) != {'uid', 'sha256', 'answers'} or set(item['answers']) != {'original', 'source', 'gray'} or
+        if (set(item) != {'uid', 'sha256', 'answers'} or set(item['answers']) != expected or
                 (row['uid'], row['sha256']) != (item['uid'], item['sha256']) or
                 any(not isinstance(x, str) for x in item['answers'].values())):
             raise ValueError('Unmatched predictions or image hash')
@@ -67,7 +68,8 @@ def run(args):
     from scripts.eval.outline_diagnostics import decode
 
     rows = read_starts(args.starts)
-    config = dict(starts=digest(args.starts), original=digest(args.original), source=digest(args.source),
+    config = dict(starts=digest(args.starts), original=digest(args.original) if args.original else None,
+                  source=digest(args.source),
                   count=len(rows), uid_sha256=sample_hash(row['uid'] for row in rows), batch_size=args.batch_size,
                   backend=args.backend, model=Path(args.model).name, seed=42, attention='sdpa', vectorized=True)
     root = args.output
@@ -81,7 +83,7 @@ def run(args):
             raise ValueError('Missing config for existing predictions')
         meta.write_text(json.dumps(config, sort_keys=True), encoding='utf8')
     previous = [json.loads(s) for s in output.read_bytes().splitlines()] if output.exists() else []
-    verify_rows(rows, previous)
+    verify_rows(rows, previous, paired=args.original is not None)
     start = len(previous)
     if start < len(rows) and start % args.batch_size:
         raise ValueError('Resume requires a full batch boundary')
@@ -92,7 +94,8 @@ def run(args):
     model, processor = load_goal_model(args.model, backend=args.backend, device=args.device,
                                        attn_implementation='sdpa')
     install_vectorized_vision_sdpa(model)
-    first, second = (OutlineLoRA.load(model, checkpoint) for checkpoint in (args.original, args.source))
+    first = OutlineLoRA.load(model, args.original) if args.original else None
+    second = OutlineLoRA.load(model, args.source)
     blank = Image.new('RGB', (384, 384), (128,)*3)
     begin = time.monotonic()
     with output.open('a', encoding='utf8', newline='\n') as stream:
@@ -107,8 +110,10 @@ def run(args):
                 encoded.append(encode_outline(processor, row['instruction'], images[name], 'cpu'))
             gray = [encode_outline(processor, row['instruction'], blank, 'cpu') for row in block]
             answers = {}
-            for label, adapter, inputs in [('source', second, encoded), ('original', first, encoded),
-                                           ('gray', second, gray)]:
+            variants = [('source', second, encoded), ('gray', second, gray)]
+            if first is not None:
+                variants.insert(1, ('original', first, encoded))
+            for label, adapter, inputs in variants:
                 with GoalLoRA.activate(adapter):
                     answers[label] = decode(model, processor, inputs)
                 if len(answers[label]) != len(block):
@@ -125,7 +130,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     add_model_arguments(parser)
     parser.add_argument('--starts', type=Path, required=True)
-    parser.add_argument('--original', type=Path, required=True)
+    parser.add_argument('--original', type=Path, help='Optional second checkpoint for paired RGB comparison')
     parser.add_argument('--source', type=Path, required=True)
     parser.add_argument('--batch-size', type=int, default=24)
     parser.add_argument('--output', type=Path, required=True)

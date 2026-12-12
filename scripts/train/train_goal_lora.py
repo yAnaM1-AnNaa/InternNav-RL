@@ -97,6 +97,7 @@ def main():
     parser.add_argument('--outline', action='store_true', help='Learn the ordered subtask list from the start view')
     parser.add_argument('--source-spans', action='store_true',
                         help='Supervise an outline with segments copied from the complete instruction')
+    parser.add_argument('--fgr-clauses', type=Path, help='Use matched original training clauses for an outline')
     parser.add_argument('--contrastive-routes', type=Path, help='IROS train poses for paired completion ranking')
     parser.add_argument('--splits', type=Path, default=Path(__file__).parents[1] / 'eval/configs/iros_scene_split.json')
     parser.add_argument('--min-displacement-m', type=float, default=2.)
@@ -108,6 +109,8 @@ def main():
     args = parser.parse_args()
     if args.source_spans and not args.outline:
         parser.error('--source-spans requires --outline')
+    if args.fgr_clauses and (not args.outline or args.source_spans):
+        parser.error('Use --fgr-clauses with --outline alone')
     if args.epochs < 1 or args.rank < 1 or not 0 < args.lr < float('inf') or args.log_every < 0:
         parser.error('Expected positive epochs, rank and learning rate, and a nonnegative log interval')
 
@@ -126,6 +129,9 @@ def main():
         from scripts.train.outline_examples import outline_examples, prepare_outline
         adapter_class = OutlineLoRA
         loader, prepare = partial(outline_examples, source_spans=args.source_spans), prepare_outline
+        if args.fgr_clauses:
+            from scripts.train.outline_examples import fgr_examples
+            loader = partial(fgr_examples, clauses=args.fgr_clauses, splits=args.splits)
     data = list(loader(args.episodes))
     if not data:
         raise ValueError('No training samples')
