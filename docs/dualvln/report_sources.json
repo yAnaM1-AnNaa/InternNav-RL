@@ -33,7 +33,8 @@
       "limit": 6,
       "split": "val_unseen",
       "long": true,
-      "stops": true
+      "stops": true,
+      "uid_sha256": "b4f2b937e473cf14f9a8813a4148eaa68e1bd455c8d38823c8b232c438a2329a"
     },
     "ce_memory": {
       "reference": "direct",
@@ -45,7 +46,8 @@
       "episodes": 66,
       "limit": 6,
       "split": "val_unseen",
-      "long": true
+      "long": true,
+      "uid_sha256": "b4f2b937e473cf14f9a8813a4148eaa68e1bd455c8d38823c8b232c438a2329a"
     },
     "ce_memory_lora": {
       "reference": "lora",
@@ -57,7 +59,8 @@
       "episodes": 66,
       "limit": 6,
       "split": "val_unseen",
-      "long": true
+      "long": true,
+      "uid_sha256": "b4f2b937e473cf14f9a8813a4148eaa68e1bd455c8d38823c8b232c438a2329a"
     },
     "ce_limited": {
       "reference": "direct",
@@ -69,7 +72,8 @@
       "episodes": 66,
       "limit": 6,
       "split": "val_unseen",
-      "long": true
+      "long": true,
+      "uid_sha256": "b4f2b937e473cf14f9a8813a4148eaa68e1bd455c8d38823c8b232c438a2329a"
     },
     "ce_blind": {
       "reference": "stationary",
@@ -82,7 +86,8 @@
       "limit": 6,
       "split": "val_unseen",
       "long": false,
-      "diagnostics": false
+      "diagnostics": false,
+      "uid_sha256": "b4f2b937e473cf14f9a8813a4148eaa68e1bd455c8d38823c8b232c438a2329a"
     }
   }
 }

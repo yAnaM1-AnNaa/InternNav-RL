@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import math
 import os
 import time
 from collections import defaultdict
@@ -44,6 +45,8 @@ def config(args, budget):
         record['adapter'] = fingerprint(args.adapter)
     if args.outline_adapter:
         record['outline_adapter'] = fingerprint(args.outline_adapter)
+    if args.after_rank or args.min_start_m:
+        record['selection'] = dict(after_rank=args.after_rank, min_start_m=args.min_start_m)
     if args.model:
         record['down_limit'] = args.down_limit
         if args.waypoint_blocks != 1:
@@ -118,6 +121,10 @@ def main():
     parser.add_argument('--seed', type=int, default=42)
     parser.add_argument('--limit', type=int, help='Maximum rank within scene, one based inclusive')
     parser.add_argument('--skip', type=int, default=0, help='Skip the first N ranked tasks per scene')
+    parser.add_argument('--after-rank', type=int, default=0,
+                        help='Exclude earlier ranks in each scene before checking minimum start distance')
+    parser.add_argument('--min-start-m', type=float, default=0.,
+                        help='Preselect by initial geodesic distance, then apply --skip and --limit')
     parser.add_argument('--budget', type=int)
     parser.add_argument('--keep-near', action='store_true')
     parser.add_argument('--capture-stride', type=int, default=0)
@@ -128,6 +135,10 @@ def main():
     args = parser.parse_args()
     if args.skip < 0 or args.capture_stride < 0 or (args.limit is not None and args.limit <= args.skip):
         parser.error('Invalid range or stride')
+    if args.after_rank < 0 or not 0 <= args.min_start_m < math.inf:
+        parser.error('Invalid holdout boundary or distance threshold')
+    if args.dataset == 'landmarks' and (args.after_rank or args.min_start_m):
+        parser.error('Do not filter individual members of a paired landmark task')
     if len(set(args.arms)) != len(args.arms):
         parser.error('Specify distinct arms')
     if 'guide' in args.arms and args.dataset != 'landmarks':
@@ -146,7 +157,8 @@ def main():
         with World(args.sim_python, args.root, scene, gaussian=args.dataset == 'gs',
                    graphics=graphics, device=args.device) as world:
             tasks = select_tasks(world.sim, grouped[scene], limit=args.limit, keep_near=args.keep_near,
-                                 unique_routes=args.dataset == 'r2r')[args.skip:]
+                                 unique_routes=args.dataset == 'r2r', after_rank=args.after_rank,
+                                 min_start_m=args.min_start_m)[args.skip:]
             print('SCENE', scene, len(tasks), flush=True)
             for rank, task in enumerate(tasks, args.skip+1):
                 for arm in args.arms:

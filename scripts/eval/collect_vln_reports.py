@@ -81,7 +81,7 @@ def interactive(data):
                       **{m: dict(delta=v['difference'][m], ci95=v['ci95'][m])
                          for m in keys})
               for k, v in data['paired'].items()}
-    metadata = {k: data[k] for k in ('reference_paths', 'bootstrap', 'min_start_m') if k in data}
+    metadata = {k: data[k] for k in ('reference_paths', 'bootstrap', 'min_start_m', 'uid_sha256') if k in data}
     return dict(reference=data['reference'], episodes=data['episodes'], scenes=data['scenes'],
                 scene_sizes=data['scene_sizes'], scores=scores, paired=paired, **metadata)
 
@@ -179,6 +179,12 @@ def compile_reports(root, extra=(), manifest=None):
         if not key or key in navigation:
             raise ValueError('Missing or repeated alias')
         navigation[key] = interactive(read(f'{r3}/{path}.json'))
+    for key, spec in plan.get('rollouts', {}).items():
+        report = navigation[key]
+        if (report['episodes'] != spec['episodes'] or report['scenes'] != spec['scenes']
+                or set(report['scores']) != set(spec['arms']) or report['reference'] != spec['reference']
+                or ('uid_sha256' in spec and report.get('uid_sha256') != spec['uid_sha256'])):
+            raise ValueError(f'Rollout summary disagrees with manifest for {key}')
     for key in audited:
         path = reports[key]
         detail = read(f'{r3}/{path}_diagnostics.json')

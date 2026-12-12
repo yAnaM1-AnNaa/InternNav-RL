@@ -93,14 +93,18 @@ def route_episodes(path):
         yield task
 
 
-def select_tasks(sim, tasks, *, keep_near=False, limit=None, unique_routes=False):
+def select_tasks(sim, tasks, *, keep_near=False, limit=None, unique_routes=False,
+                 after_rank=0, min_start_m=0.):
     """Fix the eligible set before running any arm, keeping e.g. IDs 0 in different scenes."""
+    if after_rank < 0 or not 0 <= min_start_m < math.inf:
+        raise ValueError('Invalid holdout boundary or distance threshold')
     if unique_routes:
         by_route = {}
         for task in sorted(tasks, key=lambda t: int(t.key)):
             by_route.setdefault((task.scene, task.route), task)
         tasks = by_route.values()
     selected = []
+    eligible = 0
     for task in sorted(tasks, key=lambda t: t.rank):
         distance = sim.geodesic(task.start, task.goal)
         if not math.isfinite(distance):
@@ -110,7 +114,10 @@ def select_tasks(sim, tasks, *, keep_near=False, limit=None, unique_routes=False
             if distance < task.radius or not math.isfinite(gap) or gap < 2 * task.radius:
                 raise ValueError(f'Ill-posed paired task {task.uid}')
         if distance >= task.radius or keep_near:
-            selected.append(task)
+            # Exclude both earlier batches before applying the long-distance criterion.
+            eligible += 1
+            if eligible > after_rank and distance >= min_start_m:
+                selected.append(task)
         elif unique_routes:
             raise ValueError(f'Unexpected initial success in R2R {task.uid}')
     return selected[:limit]

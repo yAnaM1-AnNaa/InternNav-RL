@@ -1,5 +1,6 @@
 """Audit interactive logs and score paired policies with scene-level uncertainty."""
 import argparse
+import hashlib
 import json
 import math
 from collections import Counter, defaultdict
@@ -166,7 +167,8 @@ def summarize(arms, *, expected_scenes=None, seed=42, draws=10000, min_start_m=0
     def named(items):
         return dict(zip(columns, items.tolist()))
 
-    output = dict(reference=reference, min_start_m=min_start_m, total_episodes=len(baseline),
+    uid_sha256 = hashlib.sha256(''.join(uid + '\n' for uid in ids).encode()).hexdigest()
+    output = dict(reference=reference, min_start_m=min_start_m, total_episodes=len(baseline), uid_sha256=uid_sha256,
                   episodes=len(ids), scenes=len(scenes), scene_sizes=dict(Counter(scene_ids)),
                   bootstrap=dict(seed=seed, draws=draws, unit='scene'), arms={}, paired={})
     if references is not None:

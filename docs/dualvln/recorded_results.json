@@ -3284,7 +3284,8 @@
           },
           "successes": 0
         }
-      }
+      },
+      "uid_sha256": "b4f2b937e473cf14f9a8813a4148eaa68e1bd455c8d38823c8b232c438a2329a"
     },
     "ce_limited": {
       "bootstrap": {
@@ -3512,7 +3513,8 @@
           },
           "successes": 6
         }
-      }
+      },
+      "uid_sha256": "b4f2b937e473cf14f9a8813a4148eaa68e1bd455c8d38823c8b232c438a2329a"
     },
     "ce_limited_long": {
       "bootstrap": {
@@ -3736,7 +3738,8 @@
           },
           "successes": 3
         }
-      }
+      },
+      "uid_sha256": "be1c5e4d42fc5ac5d26424f3dc1615f6c496ea90b93abf67934f37e06cbe2dce"
     },
     "ce_main": {
       "bootstrap": {
@@ -4080,7 +4083,8 @@
           },
           "successes": 1
         }
-      }
+      },
+      "uid_sha256": "b4f2b937e473cf14f9a8813a4148eaa68e1bd455c8d38823c8b232c438a2329a"
     },
     "ce_main_long": {
       "bootstrap": {
@@ -4419,7 +4423,8 @@
           },
           "successes": 0
         }
-      }
+      },
+      "uid_sha256": "be1c5e4d42fc5ac5d26424f3dc1615f6c496ea90b93abf67934f37e06cbe2dce"
     },
     "ce_main_stops": {
       "bootstrap": {
@@ -4770,7 +4775,8 @@
           "successes": 3,
           "triggers": 23
         }
-      }
+      },
+      "uid_sha256": "b4f2b937e473cf14f9a8813a4148eaa68e1bd455c8d38823c8b232c438a2329a"
     },
     "ce_memory": {
       "bootstrap": {
@@ -4997,7 +5003,8 @@
           },
           "successes": 6
         }
-      }
+      },
+      "uid_sha256": "b4f2b937e473cf14f9a8813a4148eaa68e1bd455c8d38823c8b232c438a2329a"
     },
     "ce_memory_long": {
       "bootstrap": {
@@ -5220,7 +5227,8 @@
           },
           "successes": 3
         }
-      }
+      },
+      "uid_sha256": "be1c5e4d42fc5ac5d26424f3dc1615f6c496ea90b93abf67934f37e06cbe2dce"
     },
     "ce_memory_lora": {
       "bootstrap": {
@@ -5447,7 +5455,8 @@
           },
           "successes": 8
         }
-      }
+      },
+      "uid_sha256": "b4f2b937e473cf14f9a8813a4148eaa68e1bd455c8d38823c8b232c438a2329a"
     },
     "ce_memory_lora_long": {
       "bootstrap": {
@@ -5670,7 +5679,8 @@
           },
           "successes": 1
         }
-      }
+      },
+      "uid_sha256": "be1c5e4d42fc5ac5d26424f3dc1615f6c496ea90b93abf67934f37e06cbe2dce"
     },
     "ce_prior_66": {
       "bootstrap": {
@@ -7201,7 +7211,8 @@
           },
           "successes": 2
         }
-      }
+      },
+      "uid_sha256": "47cd9bf12cdca4cde8e2e871b27ed79a7b7ff412a2a301664941980b61b7c9d9"
     },
     "seen_stops": {
       "bootstrap": {
@@ -12184,21 +12195,21 @@
     "round3/prefix/r314_1_trajectory_lag.json": "a0bf276abe11e738cf9ec391b29382fee4a176addf9d00a60490810df0c4636b",
     "round3/prefix/r314_lock_paired_prefix.json": "9fdb7d1d96177993938d05191cc505fa2686641f4178b65ba38c37822de929d6",
     "round3/prefix/r314_lock_trajectory_lag.json": "cf1d70bdd2ba1f8caa6e0e7ce8405f4697b1e38237740d3dd545518c3d4e7eb2",
-    "round3/rescored/ce_blind.json": "43480b3b429fdc9b37d9b0b01119861cb45bab35fd6642211139ec7bf7f8d93b",
-    "round3/rescored/ce_limited.json": "c962b9e9148db78e991fee992cfc57d686a370f0ceaa0eaf7ec241c5fea01fb3",
+    "round3/rescored/ce_blind.json": "a3a7261ecc5114eecf21c69f098fc2416a5a0cd62a3c4895252e55f701051f75",
+    "round3/rescored/ce_limited.json": "1cbd3d5ddcd1b7c18124158a1060694a27c317960b32afb38c3b74152681e376",
     "round3/rescored/ce_limited_diagnostics.json": "4fcd58d358f6afc8c2baa92ed65f63c6acee94bbbdc31c358fb7e42b4763dd3c",
-    "round3/rescored/ce_limited_long.json": "8f9d0942c5de6287792d7f515d9db94654032e6fcda0c23600f551943d0519e5",
-    "round3/rescored/ce_main.json": "a5246b688a49863fa9b5967ebce4e538dee949bf1881f3ba494f2b07ec7c2fc4",
+    "round3/rescored/ce_limited_long.json": "66724e951a7707adf3e524ff8808e1c17ddfd625335d9f45e2d7cca556281493",
+    "round3/rescored/ce_main.json": "688f89193e0dd7f276a5929455fac1fde7b0b7e807ebe3f0026e71d54d3cbc84",
     "round3/rescored/ce_main_diagnostics.json": "65b93325cd7c2e7174f0a8e1c1bced96d3be012d328baab77f4241298bd0214d",
-    "round3/rescored/ce_main_long.json": "f5cda972a2a5649ecbf07b7f276494ff4c1867bc153294280697c90c2c2e382a",
-    "round3/rescored/ce_main_stops.json": "91884b493e232b9c6540d5d20b977c685aa916a29c13d8a29b691edd38fac63e",
-    "round3/rescored/ce_memory.json": "9c675420f350f5e27fbd8fbfb1016f2a18480f54f918c578830010aa89a17fcd",
+    "round3/rescored/ce_main_long.json": "cb06aae90e3a7e5e488f09f8cf4dd840b976a2147643dd8e1d5b2a258724c081",
+    "round3/rescored/ce_main_stops.json": "7c20e5e9cf96769b4e3abd93c94a687d9b3b5e67628b723a9062718cf47ca484",
+    "round3/rescored/ce_memory.json": "d1c32cc5a2c75251adec819484801ec49af6ca1fbace0a2a90258688fe2692cc",
     "round3/rescored/ce_memory_diagnostics.json": "b5c0fb31b608f2bea708298c8acfc1c46fb5452b0034c0e7b08023a3dbd8d3b8",
-    "round3/rescored/ce_memory_long.json": "bee5cbbfc9f30e0c829d99d6a95e875b4b96771dcaa3ee4ee142d4865ee40bfa",
-    "round3/rescored/ce_memory_lora.json": "321d01a76407de30f8f62c9fcfca9d6c1897e2ac8352688b89e4cb80938ed5d0",
+    "round3/rescored/ce_memory_long.json": "c45f26aee4c35ba3330082bf323a47f08d819a2a9a2a53d34afca04905832e35",
+    "round3/rescored/ce_memory_lora.json": "1573a09db5b1103d600317216c61a975983babfb30dc14b2ca40784a1913e69c",
     "round3/rescored/ce_memory_lora_diagnostics.json": "1aec40aa0e22e184803d5bbb239215820df43a7f596fc9fce313752cc8a88324",
-    "round3/rescored/ce_memory_lora_long.json": "97d9bc6d65727102f31adc999ef9e5c2baf3143a81c40153a8bfe51648aaf51f",
-    "round3/rescored/landmarks.json": "f47ce24b6cacba9ab92f4e3f23cdb2fbfa0e5d42f1331ac18a32c0dcba06b551",
+    "round3/rescored/ce_memory_lora_long.json": "dfbe796a7917b6c5664ac03f3407f3dcf214d589c1920278722ece144c59b2f3",
+    "round3/rescored/landmarks.json": "c50cd0f5730b31c5b71e9abcf9361eb7ffcc62e5190b24e7dcd78b87595741d9",
     "round3/rescored/landmarks_diagnostics.json": "494ff84c48b08d1d71cf856f37b004f10f50918d200931a48f6dab4f3c828917",
     "round3/round2/independent/gdtest/summary.json": "a2c449bda8ee45621565ec68af0cf0aee8f1ef33a2bbad5e3408df3502076e44",
     "round3/round2/independent/gint/summary.json": "47c7f439b7364eb7360d8e148c160219eac023e2fdf0a1812ef1043e43d049ee",

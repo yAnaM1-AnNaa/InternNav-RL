@@ -350,6 +350,19 @@ def test_routes_are_deduplicated_before_ranking(tmp_path):
             sample(scene=scene)
 
 
+def test_holdout_is_removed_before_the_distance_filter_and_limit():
+    from dataclasses import replace
+
+    tasks = sorted([sample(str(i), route=str(i)) for i in range(7)], key=lambda item: item.rank)
+    tasks = [replace(t, goal=(0., 0., -d)) for t, d in zip(tasks, (11., 9., 12., 8., 10., 7., 15.))]
+    assert select_tasks(World(), tasks[::-1], after_rank=2, min_start_m=10., unique_routes=True,
+                        limit=2) == [tasks[2], tasks[4]]
+    assert not select_tasks(World(), tasks, after_rank=7)
+    for options in [dict(after_rank=-1), dict(min_start_m=float('nan'))]:
+        with pytest.raises(ValueError):
+            select_tasks(World(), tasks, **options)
+
+
 def test_relative_pose_and_stall_limit():
     origin = dict(position=(12., 1., 10.), yaw=math.pi/2)
     current = dict(position=(11., 1., 11.), yaw=-math.pi)

@@ -61,6 +61,8 @@ def rescore(root, groups, raw, references, *, only=()):
         report = summarize(arms, expected_scenes=scenes, references=locations)
         if report['episodes'] != spec['episodes']:
             raise ValueError(f'Incomplete experiment {name}')
+        if 'uid_sha256' in spec and report['uid_sha256'] != spec['uid_sha256']:
+            raise ValueError(f'Different task sample for {name}')
         write_record(root / (targets[name] + '.json'), report)
         if name in diagnostics:
             write_record(root / (targets[name] + '_diagnostics.json'), diagnose(arms, scenes))
