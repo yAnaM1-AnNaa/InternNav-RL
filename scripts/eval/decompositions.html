@@ -21,7 +21,7 @@ button:not(:disabled):hover{background:var(--green)}
 nav{justify-content:flex-start;margin-top:14px}#find{flex:1;min-width:195px}#route{flex:1;min-width:220px;font-family:Consolas,monospace}
 .box{padding:17px;background:white;border:1px solid var(--line);border-radius:14px;margin-top:14px}
 #instruction{padding-top:9px;font-size:clamp(17px,1.65vw,22px);line-height:1.5;max-width:1100px;color:#13272f}
-#methods{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:15px}
+#methods{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;margin-top:15px}
 .method{text-align:left;padding:11px 14px;border:1px solid var(--line);border-radius:10px}
 .method strong,.method small{display:block}.method strong{font-size:16px}
 .method[aria-pressed=true]{box-shadow:inset 0 0 0 1.5px var(--teal);border-color:var(--teal);background:#eaf6f3;color:var(--teal)}
@@ -48,6 +48,7 @@ footer{padding:14px 2px;color:var(--sub);font-size:13px}
 <header><div><div class="mono">DUALVLN  /  IROS VLN-PE</div><h1>子任务拆分复核</h1></div><div class="hint" id="count" aria-live="polite"></div></header>
 <div id="methods" aria-label="选择拆分方式"></div>
 <nav aria-label="筛选">
+<select id="target" aria-label="评分参照"><option value="original">原始参考分段</option><option value="source">保留原文的参考分段</option></select>
 <select id="split" aria-label="场景组"><option value="">两组留出</option><option value="g2">G2 · 首轮</option><option value="g3">G3 · 复核</option></select>
 <select id="type" aria-label="错误类型"><option value="">全部结果</option><option value="match">整条匹配</option><option value="error">存在差异</option><option value="early">提前结束</option><option value="direction">方向差异或遗漏</option><option value="invalid">无合法结束</option><option value="gray">灰图改变清单</option><option value="long">至少四个子任务</option></select>
 <input id="find" type="search" aria-label="搜索英文指令和编号" placeholder="搜索英文地标、动作或编号">
@@ -59,11 +60,12 @@ footer{padding:14px 2px;color:var(--sub);font-size:13px}
 <div id="case">
 <section class="box"><div class="row"><div class="mono" id="id"></div><span id="state" class="badge"></span></div>
 <p id="instruction" lang="en"></p></section>
+<p id="warning" class="hint"></p>
 <section class="content box">
 <figure><img id="shot" alt="专家录像在当前决策时刻的画面"><figcaption><div id="frameNav"></div><p id="frameTitle" class="mono"></p><p class="hint" id="hint"></p></figcaption></figure>
 <div>
 <div class="row"><h2>逐段对照</h2><div id="facts"></div></div>
-<div class="pair heading"><span></span><span>参考子任务</span><span id="column"></span></div>
+<div class="pair heading"><span></span><span id="refLabel">参考子任务</span><span id="column"></span></div>
 <div id="steps"></div><p class="hint">绿线表示忽略大小写和标点后逐词一致，橙线表示内容有差异或缺失。点击行可查看该段起点的专家画面。</p>
 </div>
 </section>
@@ -81,8 +83,18 @@ function add(tag,parent,value,cls=''){
   parent.append(node)
   return node
 }
-const labels={stepwise:'逐步 LoRA',rgb:'起点清单',gray:'起点换灰图',sentence:'按句拆分'}
+const labels={stepwise:'逐步 LoRA',rgb:'起点清单',gray:'起点换灰图',sentence:'按句拆分',
+ trained:'原文监督 LoRA',trained_gray:'原文监督换灰图',lexical:'文本分类器',guided:'清单辅助切分',
+ guided_attach:'清单辅助与动词修正',trained_attach:'原文监督辅助与动词修正'}
+for(const k of Object.keys(labels))if(!Object.hasOwn(data.rows[0].methods,k))delete labels[k]
+for(const [key,text] of [['lost','输出丢失终点词'],['annotation','原标注丢失终点词']])el('type').add(new Option(text,key))
 const details={
+  trained:'仍然只读起点图。训练时把标签改为从原句提取的片段，保留终点动词。',
+  trained_gray:'原文监督的清单模型，只读取灰图和原指令。',
+  lexical:'只看英文原句，用训练集拟合的逻辑回归选择切点。区间可逐字拼回原句。',
+  guided:'起点清单只为可能的边界投票，所有子任务文字来自原句。',
+  guided_attach:'在清单辅助切分后，把孤立在前段结尾的停车动词接回后段。',
+  trained_attach:'原文监督的起点 LoRA 为切分投票，再按位置修正终点动词。文字来自用户原句。',
   stepwise:'每次只读当前专家画面和此前的尝试。首个终止信号之后的预测已截断。',
   rgb:'模型只在出发时读过起点图。后续画面仅供核对参考子句。',
   gray:'模型只拿到一张灰色起点图。这里显示真实录像供比对。',
@@ -90,6 +102,8 @@ const details={
 }
 let method='stepwise',visible=[],index=0,frame=0
 const buttons={}
+const alt=()=>el('target').value==='source'
+const score=(r,key=method)=>alt()?r.methods[key].source:r.methods[key]
 for(const [name,label] of Object.entries(labels)){
  const b=add('button',el('methods'),'','method')
  add('strong',b,label);add('small',b,'')
@@ -101,13 +115,13 @@ function filter(prior){
  const pool=data.rows.filter(r=>(!split||r.split===split)&&[r.id,r.instruction].join(' ').toLowerCase().includes(q))
  for(const [key,b] of Object.entries(buttons)){
   b.setAttribute('aria-pressed',String(key===method))
-  b.lastChild.textContent=pool.filter(r=>r.methods[key].exact).length+' / '+pool.length+' 条整条匹配'
+  b.lastChild.textContent=pool.filter(r=>score(r,key).exact).length+' / '+pool.length+' 条整条匹配'
  }
  visible=pool.filter(r=>{
-  const x=r.methods[method]
+  const x=score(r)
   return !type||({match:x.exact,error:!x.exact,early:x.early,direction:x.direction.length>0,
     invalid:x.end!=='DONE',gray:JSON.stringify(r.methods.gray.steps)!==JSON.stringify(r.methods.rgb.steps),
-    long:r.reference.length>=4})[type]
+    long:r.reference.length>=4,lost:r.methods[method].end_lost,annotation:r.reference_lost})[type]
  })
  el('empty').hidden=visible.length>0
  el('case').hidden=!visible.length
@@ -120,13 +134,19 @@ function select(i){
  index=Math.min(i,visible.length-1)
  const r=visible[index]
  el('prev').disabled=index<=0;el('next').disabled=index>=visible.length-1
- el('diff').disabled=!r||r.methods[method].exact
+ el('diff').disabled=!r||score(r).exact
  el('count').textContent=r?'第 '+(index+1)+' 条  /  筛选出 '+visible.length+' 条  /  共 '+data.rows.length+' 条':'未匹配到指令'
  if(!r)return
- const x=r.methods[method]
+ const x=score(r),reference=alt()?r.source:r.reference
  el('route').value=index
  el('id').textContent=r.split.toUpperCase()+'  /  '+r.id
  el('instruction').textContent=r.instruction
+ const warn=[]
+ if(r.reference_lost)warn.push('原标注省略了原句的全部终点词。')
+ if(r.methods[method].end_lost)warn.push('当前输出没有保留原句的终点词。')
+ if(alt())warn.push('原文参照由标注切点投影生成，修正终点动词归属。画面时刻沿用原标注。')
+ el('warning').textContent=warn.join(' ')
+ el('refLabel').textContent=alt()?'原文参照':'原始参考'
  const reason={no_end:'未输出结束信号',invalid_plan:'格式错误',step_limit:'达到段数上限',repeated_plan:'重复指令',BLOCKED:'受阻'}
  el('state').className=x.exact?'badge':'badge err'
  el('state').textContent=reason[x.end]||(x.exact?'整条匹配':x.early?'提前结束':x.steps.length>r.reference.length?'额外子任务':'段数相同，措辞或边界不同')
@@ -136,7 +156,7 @@ function select(i){
  for(let j=0;j<Math.max(r.reference.length,x.steps.length);j++){
   const b=add('button',el('steps'),'','pair')
   add('span',b,String(j+1).padStart(2,'0'),'stepid')
-  add('span',b,r.reference[j]||'无对应段')
+  add('span',b,reference[j]||'无对应段')
   const answer=add('span',b,x.steps[j]||'未生成',x.matches[j]?'answer match':'answer changed')
   if(x.direction.includes(j))add('small',answer,'  · 方向差异或遗漏')
   b.onclick=()=>show(j)
@@ -157,13 +177,14 @@ function show(j){
  for(const [i,b] of [...el('steps').children].entries())b.setAttribute('aria-pressed',String(i===j&&i<r.reference.length))
 }
 el('diff').onclick=()=>{
- const x=visible[index].methods[method],k=x.matches.indexOf(false)
+ const x=score(visible[index]),k=x.matches.indexOf(false)
  show(k<0?x.matches.length:k)
 }
 el('prev').onclick=()=>select(index-1)
 el('next').onclick=()=>select(index+1)
 el('route').onchange=()=>select(Number(el('route').value))
 for(const id of ['split','type','find'])el(id).oninput=()=>filter()
+el('target').onchange=()=>filter(visible[index]?.id)
 el('clear').onclick=()=>{for(const id of ['split','type','find'])el(id).value='';filter()}
 function start(){
  const [uid,name]=location.hash.slice(1).split(',')

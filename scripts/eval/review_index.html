@@ -84,7 +84,7 @@ td,th{padding:6px}footer{font-size:12px}}
  <h2>如何读这些结果</h2>
  <p>子任务文本比对在专家录像上进行。闭环导航由策略选择动作并改变下一帧，在目标半径内明确结束才计成功。R2R 和 Habitat-GS 使用 3 m。人工短目标的公寓、城堡和画室分别使用 1.5、2 和 0.75 m。各组共享部分路线和场景，不能把组数当成独立复现次数。</p>
  <p>查询顺序的首批结果用于探索。第二批使用没有重复的路线，仍与首批共享场景。部分试验只在预填充顺序下运行，请对照表中给出的查询设置。导航为数据子集上的模拟实验，尚未进行实机试验。</p>
- <div id="weights" hidden><h3>本地 LoRA 权重</h3><div id="files"></div><small>校验值为 SHA-256。推理需另备 InternVLA-N1-DualVLN 基座。</small></div>
+ <div id="weights" hidden><h3>本地模型权重</h3><div id="files"></div><small>校验值为 SHA-256。使用 LoRA 需另备 InternVLA-N1-DualVLN 基座。文本分类器可直接在 CPU 上使用。</small></div>
 </section>
 <footer>InternNav-RL　/　research/closed-loop-vln　·　<span id="foot"></span></footer>
 </main>
@@ -229,7 +229,8 @@ function evidence(){
  for(const [file,digest] of Object.entries(info.weights||{})){
   el('weights').hidden=false
   const row=add('div',el('files'),'')
-  add('a',row,(file==='full.pt'?'逐步拆分　':'起点清单　')+file).href=file
+  const label={'full.pt':'逐步 LoRA','outline.pt':'起点清单 LoRA','source_outline.pt':'原文监督 LoRA','boundary.json':'文本分类器'}
+  add('a',row,label[file]+'　'+file).href=file
   add('code',row,'　'+digest)
  }
  el('foot').textContent=info.summary?'由仓库聚合结果生成，仅含汇总值。':'离线数据。已在导出时核对各组评分文件和所列权重的 SHA-256。'

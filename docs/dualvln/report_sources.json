@@ -4,10 +4,12 @@
     "boundaries": "boundaries",
     "outline_g2": "outline_eval/0/summary",
     "outline_g3": "outline_eval/1/summary",
-    "progress": "progress"
+    "progress": "progress",
+    "source_retention": "retention"
   },
   "weights": [
-    "round3/outline.pt"
+    "round3/outline.pt",
+    "round3/boundary.json"
   ],
   "rollouts": {
     "landmarks": {

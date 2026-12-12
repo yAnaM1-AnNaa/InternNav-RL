@@ -134,11 +134,11 @@ def build(root, manifest, report_path, *, summary_only=False):
     if not summary_only:
         data['subtasks'] = (root/'subtasks.html').is_file()
         data['weights'] = {}
-        for name in ('full.pt', 'outline.pt'):
+        for name in ('full.pt', 'outline.pt', 'source_outline.pt', 'boundary.json'):
             if (root/name).is_file():
                 digest = hashlib.sha256((root/name).read_bytes()).hexdigest()
-                if digest != records['weight_sha256']['round3/' + name]:
-                    raise ValueError(f'Incorrect LoRA weights for {name}')
+                if digest != records['weight_sha256'].get('round3/' + name):
+                    raise ValueError(f'Incorrect model weights for {name}')
                 data['weights'][name] = digest
     payload = json.dumps(data, ensure_ascii=False, allow_nan=False, separators=(',', ':'))
     payload = payload.replace('&', r'\u0026').replace('<', r'\u003c').replace('>', r'\u003e')

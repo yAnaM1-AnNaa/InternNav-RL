@@ -8,10 +8,13 @@ from pathlib import Path, PurePosixPath
 
 from PIL import Image
 
+from internnav.model.utils.instruction_spans import BoundaryModel
 from scripts.eval.goal_diagnostics import WORD, direction, token_f1
 from scripts.eval.interactive_policy import split_sentences
 from scripts.eval.outline_diagnostics import commands
 from scripts.eval.route_fidelity import collect_actions
+from scripts.eval.source_retention import indexed, outline, retention
+from scripts.train.outline_examples import source_targets
 
 
 def read(path):
@@ -36,6 +39,10 @@ def jpeg(path):
 
 def compare(reference, answers):
     steps, end = collect_actions(answers)
+    return compare_steps(reference, steps, end)
+
+
+def compare_steps(reference, steps, end):
     matches, wrong_direction, f1 = [], [], []
     for i, text in enumerate(reference):
         step = steps[i] if i < len(steps) else ''
@@ -49,16 +56,15 @@ def compare(reference, answers):
                 word_f1=sum(f1)/len(reference))
 
 
-def cases(episodes, predictions, outlines, frame_dir, tag, images):
+def cases(episodes, predictions, outlines, frame_dir, tag, images, *, boundary=None, replacement=None):
     sequential = defaultdict(list)
     for item in predictions:
         if item['mode'] == 'self_history':
             sequential[item['episode_line']].append(item)
-    planned = {}
-    for item in outlines:
-        if item['line'] in planned:
-            raise ValueError('Duplicate outline')
-        planned[item['line']] = item
+    planned = indexed(outlines)
+    other = indexed(replacement) if replacement is not None else {}
+    if replacement is not None and planned.keys() != other.keys():
+        raise ValueError('Missing source-supervised prediction')
     results = []
     for i, episode in enumerate(episodes, 1):
         goal = episode['goal']
@@ -92,20 +98,48 @@ def cases(episodes, predictions, outlines, frame_dir, tag, images):
             sentence=['NEXT ' + step for step in split_sentences(goal)] + ['DONE'],
             stepwise=[row['generated'] for row in decisions],
             rgb=commands(plan['answers']['rgb']), gray=commands(plan['answers']['gray']))
-        results.append(dict(
-            id=f'{scene}/{route}/{key}', split=tag, instruction=goal, frames=frames,
-            reference=reference, methods={k: compare(reference, v) for k, v in methods.items()}))
+        if other:
+            if any(other[i][k] != plan[k] for k in ('scene', 'route', 'instruction', 'reference')):
+                raise ValueError('Inconsistent source-supervised data')
+            methods['trained'] = commands(other[i]['answers']['rgb'])
+            methods['trained_gray'] = commands(other[i]['answers']['gray'])
+        scores = {k: compare(reference, v) for k, v in methods.items()}
+        if boundary:
+            for name, proposal, attach in [('lexical', None, False), ('guided', plan, False),
+                                           ('guided_attach', plan, True), ('trained_attach', other.get(i), True)]:
+                if name == 'trained_attach' and not other:
+                    continue
+                rgb = outline(proposal['answers']['rgb']) if proposal else None
+                pieces = boundary(goal, rgb, attach_end=attach)
+                parts = [s['text'] for s in pieces['spans']]
+                if ''.join(parts) != goal:
+                    raise ValueError('Source characters lost')
+                scores[name] = compare_steps(reference, parts, 'DONE')
+        source = source_targets(goal, reference)
+        for x in scores.values():
+            x['end_lost'] = bool(retention(goal, x['steps'])['end_lost'])
+            x['source'] = compare_steps(source, x['steps'], x['end'])
+        results.append(dict(id=f'{scene}/{route}/{key}', split=tag, instruction=goal, frames=frames,
+                            reference=reference, source=source, methods=scores,
+                            reference_lost=bool(retention(goal, reference)['end_lost'])))
     if not results or sequential or planned:
         raise ValueError('Unexpected or empty set of predictions')
     return results
 
 
-def build(root, datasets, frames, output):
+def build(root, datasets, frames, output, *, boundary=None, replacement=None):
     images, rows = {}, []
     for index, (tag, name) in enumerate((('g2', 'full_diag'), ('g3', 'full_confirm'))):
         split = root / 'outline_eval' / str(index)
+        extra = replacement/str(index) if replacement else None
         part = cases(read(datasets/tag/'test.full.jsonl'), read(root/name/'predictions.jsonl'),
-                     read(split/'predictions.jsonl'), frames, tag, images)
+                     read(split/'predictions.jsonl'), frames, tag, images, boundary=boundary,
+                     replacement=read(extra/'predictions.jsonl') if extra else None)
+        if extra:
+            other = json.loads((extra/'summary.json').read_bytes())
+            if any(sum(row['methods'][k]['exact'] for row in part) != other['exact_counts'][m]
+                   for k, m in (('trained', 'rgb'), ('trained_gray', 'gray'))):
+                raise ValueError('Mismatch with source-supervised scores')
         summary = json.loads((split/'summary.json').read_bytes())
         if (len(part) != summary['instructions'] or any(
                 sum(row['methods'][method]['exact'] for row in part) != n
@@ -130,5 +164,9 @@ if __name__ == '__main__':
     parser.add_argument('--datasets', type=Path, required=True, help='Location of the g2 and g3 directories')
     parser.add_argument('--frames', type=Path, help='Optional JPEG previews with identical folder structure')
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--boundary-model', type=Path, help='Portable lexical boundary weights')
+    parser.add_argument('--replacement', type=Path, help='Additional source-supervised LoRA diagnostics')
     args = parser.parse_args()
-    build(args.root, args.datasets, args.frames or args.datasets, args.output)
+    weights = BoundaryModel.load(args.boundary_model) if args.boundary_model else None
+    build(args.root, args.datasets, args.frames or args.datasets, args.output,
+          boundary=weights, replacement=args.replacement)
