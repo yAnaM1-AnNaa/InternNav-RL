@@ -7,7 +7,7 @@ export PYTHONPATH="$src${PYTHONPATH:+:$PYTHONPATH}" INTERNVL_ATTN_IMPLEMENTATION
 export INTERNVL_S1_RGB_GRAPH=1 INTERNVL_S1_CUDA_GRAPH=1 INTERNVL_S1_FAST_PATH=1
 export INTERNVL_SNAPSHOT_HISTORY=1 INTERNVL_S1_NOISE=shared INTERNVL_S1_EULER_STEPS=4
 export INTERNVL_GOAL_MODE=direct INTERNVL_VECTORIZED_VISION=1 INTERNVL_QUERY_ORDER=prefill
-unset INTERNVL_GOAL_MODEL INTERNVL_PLANNING_MEMORY_ADAPTER INTERNVL_ENABLE_ANCHOR_PREFIX_CACHE
+unset INTERNVL_GOAL_MODEL INTERNVL_GOAL_OUTLINE INTERNVL_PLANNING_MEMORY_ADAPTER INTERNVL_ENABLE_ANCHOR_PREFIX_CACHE
 unset INTERNVL_S2_MAX_AGE_MS INTERNVL_S2_MAX_AGE_TICKS
 episodes="$OUT/timing/test_warm.jsonl"
 [[ $(wc -l < "$episodes") -eq 15 ]]
@@ -29,6 +29,8 @@ run original 0 bounded nextdit_adaptive_prefix
 run cached 1 bounded nextdit_adaptive_prefix
 run memory 1 coverage nextdit_adaptive_prefix
 run combined 1 coverage nextdit_preserve_turn
-python -m scripts.eval.summarize_streams --input "$target"/{original,cached,memory,combined}.jsonl \
+run block 1 coverage nextdit_preserve_block
+run start_block 1 coverage_start nextdit_preserve_block
+python -m scripts.eval.summarize_streams --input "$target"/{original,cached,memory,combined,block,start_block}.jsonl \
     --warmup 1 --output "$target/summary.json"
 echo "$(date -Is) DONE"
