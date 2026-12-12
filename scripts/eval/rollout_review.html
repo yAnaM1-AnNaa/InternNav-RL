@@ -47,10 +47,10 @@ footer{font-size:13px;color:var(--muted);margin:12px}
 <section id="summary" aria-label="选择策略"></section>
 <section class="box">
 <nav><button id="prev">上一条</button><select id="route" aria-label="选择路线"></select><button id="next">下一条</button>
-<select id="filter" aria-label="过滤路线"><option value="all">全部路线</option><option value="won">至少一个策略成功</option><option value="different">成败不同</option><option value="miss">到过但失败</option><option value="blocked">受阻或拒绝</option><option value="late">分段超时后宣布完成</option></select></nav>
+<select id="filter" aria-label="过滤路线"><option value="all">全部路线</option><option value="won">至少一个策略成功</option><option value="different">成败不同</option><option value="changed">动作不同</option><option value="lost">基准到过，其他策略未到</option><option value="miss">到过但失败</option><option value="blocked">受阻或拒绝</option><option value="late">分段超时后宣布完成</option></select></nav>
 <p id="instruction"></p>
 <div class="control"><button id="back" aria-label="上一步">−</button><input id="frame" type="range" min="0" value="0" aria-label="命令序号"><button id="step" aria-label="下一步">＋</button><output id="counter"></output></div>
-<p class="sub">时间轴按原子动作对齐。选择上方策略切换照片和决策。可用左右键逐步查看。</p></section>
+<div class="row"><p class="sub">时间轴按原子动作对齐。选择上方策略切换照片和决策。可用左右键逐步查看。</p><button id="fork">首次分歧</button></div></section>
 <div class="split"><article class="card"><div class="row"><h2>俯视轨迹</h2><small>点线显示后续路径</small></div>
 <svg viewBox="0 0 600 385" id="map" role="img" aria-label="起点、目标和每个策略的水平轨迹"></svg>
 <p class="sub">方形为起点，十字为目标。圆圈仅表示平面半径，实际成功以可行走区域上的测地距离和明确停车为准。</p></article>
@@ -103,6 +103,8 @@ function filter(){
     if(mode==='different')return a.some(s=>s.success)&&a.some(s=>!s.success)
     if(mode==='miss')return a.some(s=>s.missed_stop)
     if(mode==='late')return a.some(s=>s.timeout_done)
+    if(mode==='changed')return r.records.some((_,i)=>divergence(r,i)>=0)
+    if(mode==='lost')return a[0].oracle_success&&a.slice(1).some(s=>!s.oracle_success)
     if(mode==='blocked')return a.some(s=>s.blocked_moves>0||s.status==='blocked')
     return true
   })
@@ -142,6 +144,11 @@ function setStep(n){
   el('step').disabled=step===+el('frame').max
   el('counter').textContent=step+' / '+el('frame').max
   display()
+}
+function divergence(route,i){
+  const a=route.records[0].events,b=route.records[i].events
+  for(let k=0;k<Math.max(a.length,b.length);k++)if(a[k]?.action!==b[k]?.action)return k
+  return -1
 }
 function map(r) {
   const svg=el('map')
@@ -189,6 +196,12 @@ function map(r) {
 function display(){
   const route=shown[index],rec=route.records[active]
   const n=Math.min(step,rec.status.moves),e=rec.events[n]
+  const pair=active||Math.min(1,route.records.length-1)
+  const fork=divergence(route,pair)
+  el('fork').disabled=fork<0
+  el('fork').textContent=fork<0?'与基准动作相同':label(pair)+' · 跳到首次分歧 #'+fork
+  el('fork').onclick=()=>{choose(pair);setStep(fork)}
+  if(route.records.length===1)el('fork').hidden=true
   map(route)
   const legend=el('legend')
   legend.style.color=colors[active%colors.length]
@@ -204,6 +217,8 @@ function display(){
     if(e.feedback)tr('div',now,'上步反馈 '+(actions[e.feedback]||e.feedback),'sub')
     if(e.local_stop&&e.plans.length)tr('div',now,'底层明确停车','yes')
     if(e.tracking.length)tr('div',now,'继续跟踪第 '+e.tracking[0]+' 步的路点','sub')
+    if(e.check)tr('div',now,'用原路线复核终点','sub')
+    if(e.heading!=null)tr('div',now,'转向剩余 '+e.heading.toFixed(0)+'°','sub')
   }
   if(n===rec.status.moves)tr('div',now,'回合结束','sub')
   const shot=el('shot')
@@ -236,6 +251,8 @@ function display(){
   }
   const plans=el('plans')
   plans.replaceChildren()
+  const outline=rec.events[0]?.outline
+  if(outline?.length)tr('li',plans,'起点清单 · '+outline.join(' → '),'sub')
   rec.events.forEach((a,i)=>a.plans.forEach(answer=>{
     const row=tr('li',plans,'',i>n?'sub':'')
     const link=tr('button',row,'#'+i)
@@ -260,6 +277,19 @@ document.addEventListener('keydown',event=>{
 })
 filter()
 choose(0)
+function openLink(){
+  if(!location.hash)return
+  const [uid,arm,when]=location.hash.slice(1).split(',')
+  const target=data.routes.findIndex(r=>r.id===uid)
+  if(target<0)return
+  el('filter').value='all'
+  filter()
+  loadRoute(target)
+  choose(Math.max(0,data.arms.findIndex(a=>a.name===arm)))
+  if(/^\d+$/.test(when))setStep(+when)
+}
+window.addEventListener('hashchange',openLink)
+openLink()
 </script>
 </body>
 </html>

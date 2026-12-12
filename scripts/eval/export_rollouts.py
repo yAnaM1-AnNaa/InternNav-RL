@@ -20,7 +20,9 @@ def serialize(record, directory, *, images):
                     plans=[p['answer'] for p in info.get('plans', [])], queries=queries,
                     feedback=info.get('feedback', ''), local_stop=any(
                         a['outcome'] == 'stop' for a in info.get('ends', [])),
-                    tracking=[c['source'] for c in info.get('continuations', [])])
+                    tracking=[c['source'] for c in info.get('continuations', [])],
+                    check=info.get('verify_route', False), heading=info.get('turn_remaining_deg'),
+                    outline=info.get('outline', []))
         if images and 'rgb' in e:
             name = e['rgb']
             if name != f"{e['index']:04d}.jpg":
