@@ -85,12 +85,15 @@ class GoalPlanner:
             self.model, self.processor = policy.model, policy.processor
         weights = os.getenv('INTERNVL_GOAL_LORA')
         outline = os.getenv('INTERNVL_GOAL_OUTLINE')
+        boundaries = os.getenv('INTERNVL_GOAL_BOUNDARIES')
+        if boundaries and not outline:
+            raise ValueError('INTERNVL_GOAL_BOUNDARIES requires an outline checkpoint')
         self.uses_outline = bool(outline)
         if self.uses_outline:
             from .route_outline import OutlinePlanner
             if weights or os.getenv('INTERNVL_VERIFY_GOAL_DONE', '0') != '0':
                 raise ValueError('An outline uses a separate checkpoint and explicit local stops')
-            self.outline = OutlinePlanner(self, outline)
+            self.outline = OutlinePlanner(self, outline, boundary_model=boundaries)
         self.adapter = GoalLoRA.load(self.model, weights) if weights else None
         mode = os.getenv('INTERNVL_VERIFY_GOAL_DONE', '0')
         if mode not in ('0', '1', 'gray', 'previous'):

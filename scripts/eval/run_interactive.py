@@ -45,6 +45,8 @@ def config(args, budget):
         record['adapter'] = fingerprint(args.adapter)
     if args.outline_adapter:
         record['outline_adapter'] = fingerprint(args.outline_adapter)
+    if args.boundary_model:
+        record['boundary_model'] = fingerprint(args.boundary_model)
     if args.after_rank or args.min_start_m:
         record['selection'] = dict(after_rank=args.after_rank, min_start_m=args.min_start_m)
     if args.model:
@@ -86,7 +88,8 @@ def bind_policies(args):
         from internnav.model.utils.route_outline import OutlinePlanner
         if not args.outline_adapter:
             raise ValueError('An outline or rewrite requires --outline-adapter')
-        outline = SimpleNamespace(uses_outline=True, outline=OutlinePlanner(agent, args.outline_adapter))
+        generator = OutlinePlanner(agent, args.outline_adapter, boundary_model=args.boundary_model)
+        outline = SimpleNamespace(uses_outline=True, outline=generator)
     for arm in args.arms:
         if arm not in controls:
             controls[arm] = Hierarchy(nav, arm, outline if arm in ('outline', 'rewrite') else planner)
@@ -115,6 +118,7 @@ def main():
     parser.add_argument('--model')
     parser.add_argument('--adapter', type=Path)
     parser.add_argument('--outline-adapter', type=Path)
+    parser.add_argument('--boundary-model', type=Path, help='Select original spans with supervised split weights')
     parser.add_argument('--device', default='cuda:0')
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--arms', nargs='+', default=['direct'])
@@ -133,6 +137,8 @@ def main():
                         help='Maximum four-action blocks per pixel plan, with new DiT observations per block')
     parser.add_argument('--resume', action='store_true')
     args = parser.parse_args()
+    if args.boundary_model and (not args.outline_adapter or not {'outline', 'rewrite'} & set(args.arms)):
+        parser.error('--boundary-model requires --outline-adapter and an outline or rewrite policy')
     if args.skip < 0 or args.capture_stride < 0 or (args.limit is not None and args.limit <= args.skip):
         parser.error('Invalid range or stride')
     if args.after_rank < 0 or not 0 <= args.min_start_m < math.inf:

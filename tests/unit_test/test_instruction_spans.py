@@ -98,3 +98,18 @@ def test_source_report_compares_both_checkpoints_against_both_references():
         evaluate([task], model(), pred, [plan], replacement=[], replicates=0)
     with pytest.raises(ValueError, match='different inputs'):
         evaluate([task], model(), pred, [plan], replacement=[dict(source, instruction='Right.')], replicates=0)
+
+
+def test_outline_runtime_revalidates_source_and_rejects_invalid_generation():
+    from internnav.model.utils.route_outline import InvalidOutline, OutlinePlanner
+
+    obj = OutlinePlanner.__new__(OutlinePlanner)
+    text = 'Turn right then wait next to the counter.'
+    generated = '["Turn right.", "Go next to the counter."]'
+    obj.boundaries = None
+    assert obj.validate(text, generated) == json.loads(generated)
+    obj.boundaries = model()
+    assert obj.validate(text, generated) == ['Turn right', 'then wait next to the counter.']
+    for instruction, raw in [(text, 'invalid'), ('Walk <danger>.', generated), ('exit '*60, '["Go."]')]:
+        with pytest.raises(InvalidOutline):
+            obj.validate(instruction, raw)

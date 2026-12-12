@@ -94,11 +94,14 @@ def timing(data):
             's2_replacement_hz', 'sensor_plan_age_ms_p95', 'sensor_coverage_750ms', 'trajectory_coverage_750ms')
     values = {name: {k: group['matched_scene_macro'][k]['mean'] for k in keys}
               for name, group in data['groups'].items()}
+    support = {name: {k: {field: group['matched_scene_macro'][k].get(field)
+                          for field in ('n_episodes', 'n_scenes')} for k in keys}
+               for name, group in data['groups'].items()}
     comparisons = {item['variant'] + '_minus_' + item['baseline']:
                    pick(item['metrics'], keys)
                    for item in data['paired_comparisons']}
     return dict(matched=len(data['matched_episode_ids']), warmup=data['warmup_per_input'],
-                groups=values, comparisons=comparisons)
+                groups=values, support=support, comparisons=comparisons)
 
 
 def compile_reports(root, extra=(), manifest=None):

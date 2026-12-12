@@ -75,17 +75,30 @@ def decode_outlines(model, processor, batch):
 
 class OutlinePlanner:
     """Share N1 between outline and waypoint predictions without merging weights."""
-    def __init__(self, agent, checkpoint):
+    def __init__(self, agent, checkpoint, *, boundary_model=None):
         policy = getattr(agent, 'policy', agent)
         self.model, self.processor = policy.model, policy.processor
         self.adapter = OutlineLoRA.load(self.model, checkpoint)
+        self.boundaries = None
+        if boundary_model:
+            from .instruction_spans import BoundaryModel
+            self.boundaries = BoundaryModel.load(boundary_model)
+
+    def validate(self, instruction, text):
+        try:
+            steps = parse_outline(text)
+            if self.boundaries is None:
+                return steps
+            # Use the LoRA only to suggest splits. Revalidate the actual commands before execution.
+            chosen = self.boundaries(instruction, steps, attach_end=True)
+            spans = [' '.join(row['text'].split()) for row in chosen['spans']]
+            return parse_outline(json.dumps(spans, ensure_ascii=False))
+        except ValueError as exc:
+            raise InvalidOutline('Invalid outline generated') from exc
 
     @torch.no_grad()
     def __call__(self, instruction, rgb):
         batch = encode_outline(self.processor, instruction, Image.fromarray(rgb), self.model.device)
         with GoalLoRA.activate(self.adapter):
             text, = decode_outlines(self.model, self.processor, batch)
-        try:
-            return parse_outline(text)
-        except ValueError as exc:
-            raise InvalidOutline('Invalid outline generated') from exc
+        return self.validate(instruction, text)
