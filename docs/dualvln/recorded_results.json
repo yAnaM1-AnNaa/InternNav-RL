@@ -1059,6 +1059,64 @@
       },
       "routes": 175,
       "scenes": 5
+    },
+    "progress": {
+      "test": [
+        {
+          "accuracy": {
+            "classified": 0.7459038612504475,
+            "first": 0.5418648062615491,
+            "global_median": 0.7405570291326355
+          },
+          "instructions": 254,
+          "routes": 125,
+          "scenes": 7
+        },
+        {
+          "accuracy": {
+            "classified": 0.6973095238726406,
+            "first": 0.5009526670215075,
+            "global_median": 0.700078810285652
+          },
+          "instructions": 386,
+          "routes": 175,
+          "scenes": 5
+        }
+      ],
+      "training": {
+        "counts": {
+          "move": 913,
+          "rotation": 38,
+          "stop": 160,
+          "turn": 223
+        },
+        "distances": {
+          "move": 3.4143137594103457,
+          "rotation": 2.286777118459141,
+          "stop": 2.072795171814594,
+          "turn": 3.1918300211967865
+        },
+        "instructions": 510,
+        "median_m": 3.076327383251005,
+        "routes": 246,
+        "scenes": [
+          "17DRP5sb8fy",
+          "1LXtFkjw3qL",
+          "5q7pvUzZiYa",
+          "HxpKQynjfin",
+          "JF19kD82Mey",
+          "PuKPg4mmafe",
+          "VFuaQ6m2Qom",
+          "VVfe2KiqLaN",
+          "YmJkqBEsHnH",
+          "gTV8FGcVJC9",
+          "jh4fc5c5qoQ",
+          "kEZ7cmS4wCh",
+          "pRbA3pwrgk9",
+          "s8pcmisQ38h"
+        ],
+        "segments": 1334
+      }
     }
   },
   "exported_commands": {
@@ -3909,7 +3967,6 @@
             "closest_m": 4.136500052430414,
             "dit": 9.681818181818183,
             "done": 0.6060606060606061,
-            "elapsed_s": 9.1225350325906,
             "empty_path": 0.0,
             "false_stop": 0.15151515151515152,
             "forward_moves": 26.924242424242422,
@@ -5613,7 +5670,6 @@
             "closest_m": 6.319550964762598,
             "dit": 6.469696969696969,
             "done": 0.18181818181818182,
-            "elapsed_s": 7.864577007999977,
             "empty_path": 0.0,
             "false_stop": 0.09090909090909091,
             "forward_moves": 16.318181818181817,
@@ -14749,10 +14805,11 @@
     "round3/prefix/r314_1_trajectory_lag.json": "a0bf276abe11e738cf9ec391b29382fee4a176addf9d00a60490810df0c4636b",
     "round3/prefix/r314_lock_paired_prefix.json": "9fdb7d1d96177993938d05191cc505fa2686641f4178b65ba38c37822de929d6",
     "round3/prefix/r314_lock_trajectory_lag.json": "cf1d70bdd2ba1f8caa6e0e7ce8405f4697b1e38237740d3dd545518c3d4e7eb2",
+    "round3/progress.json": "b66540ff814cd42679d899b7cd45d44c8d300a237e3a4e77a2471b0c35ae0042",
     "round3/rescored/ce_answer.json": "8735c975632dd6f52b0449d850de7f56d126bf5a0beee7a01df299210fc51810",
     "round3/rescored/ce_answer_diagnostics.json": "6c797afd014dbc62d9b16c12629743282498eebce378e7edf480bcc8934807d1",
     "round3/rescored/ce_answer_long.json": "a1e3ac4a6de6310674119e39d0c4b71bec44829bf61a9822d59475725a615c3c",
-    "round3/rescored/ce_answer_stops.json": "6be3d51c259c73b6a81e0e46e49b17c88a4ff19d9e5ec41c8ac9e144d185620a",
+    "round3/rescored/ce_answer_stops.json": "764bc40ef781e9a1ca72a4715d9dfc050370f87d94a42c7fe54f3fe2c68bb34f",
     "round3/rescored/ce_blind.json": "a3a7261ecc5114eecf21c69f098fc2416a5a0cd62a3c4895252e55f701051f75",
     "round3/rescored/ce_limited.json": "1cbd3d5ddcd1b7c18124158a1060694a27c317960b32afb38c3b74152681e376",
     "round3/rescored/ce_limited_diagnostics.json": "4fcd58d358f6afc8c2baa92ed65f63c6acee94bbbdc31c358fb7e42b4763dd3c",
@@ -14760,7 +14817,7 @@
     "round3/rescored/ce_main.json": "688f89193e0dd7f276a5929455fac1fde7b0b7e807ebe3f0026e71d54d3cbc84",
     "round3/rescored/ce_main_diagnostics.json": "65b93325cd7c2e7174f0a8e1c1bced96d3be012d328baab77f4241298bd0214d",
     "round3/rescored/ce_main_long.json": "cb06aae90e3a7e5e488f09f8cf4dd840b976a2147643dd8e1d5b2a258724c081",
-    "round3/rescored/ce_main_stops.json": "7c20e5e9cf96769b4e3abd93c94a687d9b3b5e67628b723a9062718cf47ca484",
+    "round3/rescored/ce_main_stops.json": "aa916632ee3b7fa7fc77e25aefc1099994b1cc90b4813bc349e22bcd58b88bc6",
     "round3/rescored/ce_memory.json": "d1c32cc5a2c75251adec819484801ec49af6ca1fbace0a2a90258688fe2692cc",
     "round3/rescored/ce_memory_diagnostics.json": "b5c0fb31b608f2bea708298c8acfc1c46fb5452b0034c0e7b08023a3dbd8d3b8",
     "round3/rescored/ce_memory_long.json": "c45f26aee4c35ba3330082bf323a47f08d819a2a9a2a53d34afca04905832e35",
