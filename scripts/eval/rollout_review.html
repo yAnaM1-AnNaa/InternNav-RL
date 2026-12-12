@@ -75,7 +75,7 @@ const data=JSON.parse(el('dataset').textContent)
 const colors=['#086c71','#c45b22','#5651a6','#397433','#995179','#3661a0','#80590e']
 const labels={direct:'原指令直达',lora:'LoRA 拆分',history_free:'无高层历史',guide:'人工分段',sentence:'按句拆分',
   coverage:'覆盖记忆',limited:'方向约束',memory:'覆盖记忆',answer:'回答后查询',track:'双块跟踪',
-  outline:'起点拆分',rewrite:'按清单直达',context:'保留语境',restart:'脱困后全文',resume:'脱困后剩余清单',
+  outline:'起点拆分',rewrite:'按清单直达',context:'保留语境',restart:'脱困后全文',resume:'脱困后剩余清单',grounded:'原文清单拆分',
   coverage_start:'覆盖记忆与起点',metric_text:'按米数与转向',meters:'按米数直走',forward:'直走 5 m',
   answer_lora:'回答后拆分',answer_sentence:'回答后按句',coverage_lora:'覆盖记忆与拆分',stationary:'原地停车'}
 if(data.routes.some(r=>r.records.some(rec=>rec.events.some(e=>e.recovery)))){
@@ -237,17 +237,19 @@ function display(){
   }
   if(n===rec.status.moves)tr('div',now,'回合结束','sub')
   const shot=el('shot')
+  const frames=rec.shared_frames==null?rec.events:route.records[rec.shared_frames].events
   let j=n
-  while(j>=0&&!rec.events[j]?.jpeg)j--
+  while(j>=0&&!frames[j]?.jpeg)j--
   if(j<0){
     shot.removeAttribute('src')
     shot.style.display='none'
     el('shotnote').textContent='无已保存的相机画面'
   }else{
     shot.style.display='block'
-    const url='data:image/jpeg;base64,'+rec.events[j].jpeg
+    const url='data:image/jpeg;base64,'+frames[j].jpeg
     if(shot.getAttribute('src')!==url)shot.src=url
     el('shotnote').textContent='第 '+j+' 步的画面'+(n===j?'':'，早于当前 '+(n-j)+' 步')
+    if(rec.shared_frames!=null)el('shotnote').textContent+='。未触发脱困，共用直达录像。'
   }
   const details=el('details')
   details.replaceChildren()

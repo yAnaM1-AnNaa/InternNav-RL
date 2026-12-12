@@ -72,3 +72,14 @@ def test_review_marks_only_the_first_recovery_step():
     events = serialize(record, None, images=False)['events']
     assert events[0]['recovery'] == detail and not events[0]['invalid_outline']
     assert events[1]['turn'] and 'recovery' not in events[1] and 'turn' not in events[2]
+
+
+def test_reuse_images_only_for_unchanged_control_records():
+    from scripts.eval.export_rollouts import _share_unchanged_frames
+    base = dict(arm='direct', task={'key': '1'}, positions=[[0, 0, 0]], events=[dict(index=0, rgb='0000.jpg')])
+    fork = dict(base, arm='restart', config={'derived_from': 'direct'}, intervened=False, events=[dict(index=0)])
+    previews = [{}, {}, {}]
+    _share_unchanged_frames([fork, base, dict(fork, intervened=True)], previews)
+    assert previews == [dict(shared_frames=1), {}, {}]
+    with pytest.raises(ValueError, match='Cannot reuse'):
+        _share_unchanged_frames([dict(fork, events=[]), base], [{}, {}])

@@ -18,7 +18,7 @@ TITLES = {
     'ce_memory': '覆盖记忆 · 直达', 'ce_memory_lora': '覆盖记忆 · 逐步拆分',
     'ce_distant': '独立长路线 · 保留起点', 'ce_limited': '1° 方向约束',
     'ce_track': '像素路点 · 双块跟踪', 'ce_outline': '起点清单 · 逐步或重写',
-    'ce_context': '分段执行 · 保留语境', 'ce_contact': '受阻脱困 · 首批',
+    'ce_ground': '分段执行 · 原文监督清单', 'ce_context': '分段执行 · 保留语境', 'ce_contact': '受阻脱困 · 首批',
     'ce_extra_contact': '受阻脱困 · 复核', 'ce_contact_cmp': '脱困时改用清单 · 首批',
     'ce_extra_contact_cmp': '脱困时改用清单 · 复核',
     'ce_order_lora': '查询顺序 · 逐步拆分', 'ce_extra_order_lora': '查询顺序 · 复核拆分',

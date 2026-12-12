@@ -45,6 +45,22 @@ def serialize(record, directory, *, images):
                 distances=record['distances'], events=events, yaw=record['task']['yaw'])
 
 
+def _share_unchanged_frames(records, previews):
+    """Reference the original frames only when a recovery trial copied the entire rollout."""
+    sources = [i for i, row in enumerate(records) if row['arm'] == 'direct']
+    if len(sources) != 1:
+        return
+    original, = sources
+    base = records[original]
+    events = [{k: v for k, v in e.items() if k != 'rgb'} for e in base['events']]
+    for row, target in zip(records, previews, strict=True):
+        if row.get('intervened') is not False or row['config'].get('derived_from') != 'direct':
+            continue
+        if row['events'] != events or row['positions'] != base['positions'] or row['task'] != base['task']:
+            raise ValueError('Cannot reuse images from a different trajectory')
+        target['shared_frames'] = original
+
+
 def render(folders, dest, *, images=True, skip=0, limit=None):
     arms = {name: read_arm(path, skip=skip, limit=limit) for name, path in folders.items()}
     report = summarize(arms)
@@ -53,6 +69,8 @@ def render(folders, dest, *, images=True, skip=0, limit=None):
     for uid in sorted(base, key=lambda k: (base[k]['task']['scene'], base[k]['rank'])):
         task = base[uid]['task']
         recs = [serialize(arm[uid], folders[name], images=images) for name, arm in arms.items()]
+        if images:
+            _share_unchanged_frames([arm[uid] for arm in arms.values()], recs)
         x, _, z = task['goal']
         routes.append(dict(id=uid, instruction=task['instruction'], goal=[x, z], radius=task['radius'],
                            rank=base[uid]['rank'], records=recs))
