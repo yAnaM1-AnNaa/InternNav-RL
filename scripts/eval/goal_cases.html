@@ -1,0 +1,32 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DualVLN · 到达证据</title>
+<style>
+body{background:#edf2f0;color:#16323b;font:15px/1.55 system-ui,"Microsoft YaHei",sans-serif;margin:0}main{max-width:1080px;margin:auto;padding:2.3vw}h1,h2,p{margin:5px 0}h2{font-size:18px}.k{font-size:12px;letter-spacing:2px;color:#006b62;font-weight:600}small,p{color:#51676e}.panel,article{border:1px solid #dbe5df;border-radius:16px;background:white;padding:17px;margin:12px 0}.cards{display:grid;grid-template-columns:1fr 1fr;gap:14px}article{margin:0}img{width:min(100%,300px);display:block;margin:10px auto 13px;border-radius:10px}select,button{font:inherit;padding:6px 11px;border:1px solid #c8d6d1;background:white;border-radius:9px;color:inherit;cursor:pointer}button{background:#08675f;color:white}.bar{display:flex;flex-wrap:wrap;align-items:center;gap:9px;margin:12px 0}.line{margin:6px 0;padding:8px 10px;border-radius:7px;overflow-wrap:anywhere}.bad{background:#fff0e6;color:#91411e}.good{background:#e0f4ee;color:#045d54}.neutral{background:#f2f5f6;color:#51676e}b{display:block}ol{margin:5px 0}#goal{font-size:21px;font-weight:600}@media(max-width:640px){.cards{display:block}article{margin-bottom:12px}main{padding:14px}}
+</style>
+<main><div class="k">DUALVLN / IROS VLN-PE</div><h1>它真的到了吗？</h1>
+<p>固定目的地、专家历史和最近一次 STOP，只换最后一张图。绿色表示符合配对标签。每条路线可能有多种表述。</p>
+<div class="bar"><select id="filter" aria-label="筛选"><option value="all">全部指令</option><option value="gain">配对训练纠正</option><option value="loss">配对训练退步</option><option value="ok">两组都答对</option><option value="miss">两组都未通过</option></select><label><input type="checkbox" id="far">末段 ≥2 m</label><button id="prev">上一条</button><select id="which" aria-label="指令"></select><button id="next">下一条</button><span id="count"></span></div>
+<div id="case"><div class="panel"><div id="goal"></div><small id="meta"></small><ol id="history"></ol></div>
+<div class="cards"><article><h2>假设最后一步原地未动</h2><img id="i0" alt="末段起点"><div id="a0"></div></article>
+<article><h2>专家实际到达终点</h2><img id="i1" alt="专家终点"><div id="a1"></div></article></div>
+<div class="panel"><h2>配对版用自身输出作为历史</h2><p>这组单独回放依次使用专家录像的决策帧。首次 DONE 后的灰色行仅作离线诊断。</p><div id="steps"></div></div></div>
+<p>同一房间可能有多个满足目标的位置。判定标签来自轨迹终点，不能当作独立的视觉语义真值。图片仅供本地研究，使用遵循原始场景数据许可。</p></main>
+<script type="application/json" id="data">__GOAL_DATA__</script>
+<script>
+const $=id=>document.getElementById(id),data=JSON.parse($('data').textContent);
+let list=[],at=0;
+function ok(row,view){return view===0?['NEXT','BLOCKED'].includes(row.action):row.action==='DONE'}
+function category(c){const a=[0,1].map(j=>c.actions.every((v,i)=>ok(v[j],i)));return a[0]?(a[1]?'ok':'loss'):(a[1]?'gain':'miss')}
+function add(el,text,kind){let node=document.createElement('div');node.className='line '+kind;node.textContent=text;el.append(node)}
+function render(){
+ $('case').hidden=!list.length;$('prev').disabled=$('next').disabled=!list.length;$('count').textContent=list.length?(at+1)+' / '+list.length:'无匹配记录';if(!list.length)return;
+ $('which').selectedIndex=at;const c=list[at];$('goal').textContent=c.goal;
+ $('meta').textContent='场景 '+c.scene+'　路线 '+c.route+'　指令 '+c.episode+'　末段净位移 '+c.metres.toFixed(2)+' m';
+ $('history').replaceChildren(...c.history.map(h=>{let li=document.createElement('li');li.textContent=h.step+'  ·  '+h.outcome;return li}));
+ c.actions.forEach((v,i)=>{$('i'+i).src='data:image/png;base64,'+data.images[c.images[i]];let node=$('a'+i);node.replaceChildren();v.forEach((a,j)=>add(node,(j?'配对训练　':'普通监督　')+a.text,ok(a,i)?'good':'bad'))});
+ let ended=false;$('steps').replaceChildren();c.logged.forEach((r,i)=>{add($('steps'),(i+1)+'　'+r.text+'　·　参考类别 '+r.expected,ended?'neutral':r.action===r.expected?'good':'bad');ended=ended||r.action==='DONE'})
+}
+function filter(){list=data.cases.filter(c=>(!$('far').checked||c.metres>=2)&&($('filter').value==='all'||category(c)===$('filter').value));$('which').replaceChildren(...list.map(c=>new Option(c.scene+' / '+c.route+' / '+c.episode)));at=0;render()}
+$('next').onclick=()=>{at=(at+1)%list.length;render()};$('prev').onclick=()=>{at=(at-1+list.length)%list.length;render()};$('which').onchange=e=>{at=e.target.selectedIndex;render()};
+$('far').onchange=$('filter').onchange=filter;filter();
+</script></html>
