@@ -127,6 +127,9 @@ def convert_scene(archive, output, groups, digest, *, include_depth=False):
         np.savez(target / 'state.npz', poses=pose, timestamps=timestamp,
                  actions=np.asarray(src['observation.action'], int), reference=reference,
                  camera_position=np.array(src['observation.camera_position']),
+                 camera_orientation=np.array(src['observation.camera_orientation']),
+                 robot_position=np.array(src['observation.robot_position']),
+                 robot_orientation=np.array(src['observation.robot_orientation']),
                  camera_yaw=np.array(src['observation.camera_yaw']))
     target = root / 'manifest.jsonl'
     temp = root / 'manifest.tmp'
