@@ -129,13 +129,30 @@ class VLNDistributedEvaluator(DistributedEvaluator):
 
     def start_instruction_tasks(self, reset_infos, env_ids):
         """Start each YAML task's budget once its environment has warmed up."""
+        from internnav.utils.episode_trace import EpisodeTrace
+        if not hasattr(self, 'episode_traces'):
+            self.episode_traces = [None] * len(self.instruction_tasks)
         for env_id in env_ids:
             self.instruction_tasks[env_id] = None
             info = reset_infos[env_id]
+            self.episode_traces[env_id] = None
+            if info is not None and 'path_key' in info.data:
+                self.episode_traces[env_id] = EpisodeTrace(
+                    info.data['path_key'], scene_id=info.data.get('scene_id', info.data.get('scan')),
+                    rank=getattr(self, 'rank', 0),
+                )
             if info is None or 'instruction_task' not in info.data:
                 continue
             config = info.data['instruction_task']
-            task = InstructionTask(config['name'], config)
+            if 'goal' in config:
+                from internnav.model.utils.goal_planner import GoalPlanner, GoalTask
+                if len(self.instruction_tasks) != 1 or not hasattr(self.agent, 'policy'):
+                    raise ValueError('Goal planning requires one local DualVLN agent')
+                task = GoalTask(config['name'], config)
+                if task.needs_plan and not hasattr(self, 'goal_planner'):
+                    self.goal_planner = GoalPlanner(self.agent)
+            else:
+                task = InstructionTask(config['name'], config)
             task.reset(monotonic())
             self.instruction_tasks[env_id] = task
             log.info(f'env{env_id}: {task.instruction()}')
@@ -170,8 +187,24 @@ class VLNDistributedEvaluator(DistributedEvaluator):
         if reset_indices:
             self.reset_instruction_history(reset_indices)
 
+        # The previous worker has joined before changing decoder adapters.
+        for env_id, task in enumerate(self.instruction_tasks):
+            if not fake_obs_index[env_id] and getattr(task, 'needs_plan', False):
+                task.plan(self.goal_planner, obs[env_id]['rgb'])
+                completed_tasks[env_id] = task.completed
+                obs[env_id]['instruction'] = task.instruction()
+
+        blocked = set()
         if np.any(~(fake_obs_index | completed_tasks)):
             action = self.agent.step(obs)
+            for env_id, proposal in enumerate(action):
+                if fake_obs_index[env_id] or completed_tasks[env_id]:
+                    continue
+                trace = self.episode_traces[env_id]
+                if trace:
+                    trace.tick(proposal.get('metrics'))
+                if proposal.get('status') == 'blocked':
+                    blocked.add(env_id)
             log.info(f'now action: {len(action)}, {action}, fake_obs_index: {fake_obs_index}')
             action = self._transform_action_batch(action, self.robot_flash)
         else:
@@ -183,7 +216,8 @@ class VLNDistributedEvaluator(DistributedEvaluator):
             if task is None or self.runner_status[env_id] != runner_status_code.NORMAL:
                 continue
             stop_action = {self.robot_name: {'stop': []}}
-            changed = task.update(now, stopped=action[env_id] == stop_action)
+            feedback = {'blocked': env_id in blocked} if hasattr(task, 'needs_plan') else {}
+            changed = task.update(now, stopped=action[env_id] == stop_action, **feedback)
             if task.completed:
                 action[env_id] = stop_action
             elif changed:
@@ -263,10 +297,13 @@ class VLNDistributedEvaluator(DistributedEvaluator):
                 obs = obs_ls[env_id]
                 reset_info = reset_infos[env_id]
                 task = self.instruction_tasks[env_id]
-                if task is not None:
-                    for metric in obs['metrics'].values():
-                        metric[0]['task_name'] = task.name
-                        metric[0]['step_outcomes'] = task.step_outcomes.copy()
+                from internnav.utils.episode_trace import episode_result
+                for metric in obs['metrics'].values():
+                    if 'success' in metric[0]:
+                        metric[0].update(episode_result(task, metric[0]))
+                trace = self.episode_traces[env_id]
+                if trace:
+                    trace.finish(task, next(iter(obs['metrics'].values()))[0])
                 log.info(f"{self.now_path_key(reset_info)}: {json.dumps(obs['metrics'], indent=4)}")
                 self.data_collector.save_eval_result(
                     key=self.now_path_key(reset_info),

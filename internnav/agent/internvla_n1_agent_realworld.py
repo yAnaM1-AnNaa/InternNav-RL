@@ -22,30 +22,40 @@ from transformers import AutoProcessor
 from internnav.model.basemodel.internvla_n1.frame_embedding_cache import FrameEmbeddingCache
 from internnav.model.basemodel.internvla_n1.internvla_n1 import AnchorPrefixCache, InternVLAN1ForCausalLM
 from internnav.model.basemodel.internvla_n1.planning_memory import PlanningMemory
+from internnav.model.utils.trajectory_selection import TrajectorySelector
 from internnav.model.utils.visual_history import VisualHistory
 from internnav.model.utils.vln_utils import S2Output, split_and_clean, traj_to_actions
 from internnav.utils.latent_planner import LatestLatentPlanner
+from internnav.utils.sys1_inputs import Sys1Inputs
+from internnav.utils.trajectory_metrics import trajectory_prefix_error
 
 DEFAULT_IMAGE_TOKEN = "<image>"
 
 
 class InternVLAN1AsyncAgent:
     def __init__(self, args):
-        self._planner = LatestLatentPlanner()
+        self._planner = LatestLatentPlanner.from_environment()
         self._step_lock = threading.Lock()
         self._history_lock = threading.RLock()
         self._observation_idx = 0
+        self._tick_idx = 0
+        self._previous_trajectory = None
         self.device = torch.device(args.device)
+        self._s1_inputs = Sys1Inputs(self.device)
+        self._save_debug_frames = os.getenv('INTERNVL_SAVE_REALWORLD_DEBUG') == '1'
         self.save_dir = "test_data/" + datetime.now().strftime("%Y%m%d_%H%M%S")
+        if self._save_debug_frames:
+            os.makedirs(self.save_dir, exist_ok=True)
         print(f"args.model_path: {args.model_path}")
         self.model = InternVLAN1ForCausalLM.from_pretrained(
             args.model_path,
             torch_dtype=torch.bfloat16,
-            attn_implementation="flash_attention_2",
+            attn_implementation=os.getenv('INTERNVL_ATTN_IMPLEMENTATION', 'flash_attention_2'),
             device_map={"": self.device},
         )
         self.model.eval()
         self.model.to(self.device)
+        self._trajectory_selector = TrajectorySelector.from_environment(self.device)
 
         self.processor = AutoProcessor.from_pretrained(args.model_path)
         self.processor.tokenizer.padding_side = 'left'
@@ -104,6 +114,11 @@ class InternVLAN1AsyncAgent:
 
     def _reset_state(self, *, preserve_memory=False):
         self._observation_idx = 0
+        self._tick_idx = 0
+        self._previous_trajectory = None
+        self._s1_inputs.reset()
+        if self._trajectory_selector is not None:
+            self._trajectory_selector.reset()
         self.last_s2_idx = float('-inf')
         self.conversation_history = []
         self.llm_output = ""
@@ -126,7 +141,8 @@ class InternVLAN1AsyncAgent:
         self.pixel_goal_depth = None
 
         self.save_dir = "test_data/" + datetime.now().strftime("%Y%m%d_%H%M%S")
-        os.makedirs(self.save_dir, exist_ok=True)
+        if self._save_debug_frames:
+            os.makedirs(self.save_dir, exist_ok=True)
 
     def parse_actions(self, output):
         action_patterns = '|'.join(re.escape(action) for action in self.actions2idx)
@@ -151,6 +167,8 @@ class InternVLAN1AsyncAgent:
             return frame
 
     def _save_frame(self, frame):
+        if not self._save_debug_frames:
+            return
         suffix = '_look_down' if frame.look_down else ''
         frame.image.save(f"{self.save_dir}/debug_raw_{frame.history_index: 04d}{suffix}.jpg")
 
@@ -186,7 +204,24 @@ class InternVLAN1AsyncAgent:
         with self._step_lock:
             return self._step(rgb, depth, pose, instruction, intrinsic, look_down)
 
+    def _submit_plan(self, rgb, depth, pose, instruction, intrinsic, look_down, tick, captured_at):
+        # Reserve the frame before another observation can enter the timeline.
+        frame = self._capture_s2_frame(rgb, look_down, pose=pose)
+        submitted = self._planner.submit(
+            self._infer_plan, rgb.copy(), depth.copy(), copy.deepcopy(pose), instruction,
+            copy.deepcopy(intrinsic), look_down, frame, source_tick=tick, captured_at=captured_at,
+        )
+        if submitted:
+            self.last_s2_idx = self._observation_idx
+        else:
+            self._save_frame(frame)
+        return submitted
+
     def _step(self, rgb, depth, pose, instruction, intrinsic, look_down):
+        captured_at = time.monotonic()
+        tick = self._tick_idx
+        self._tick_idx += 1
+        submitted = False
         if look_down:
             # Wait for any prior S2 turn so look_down builds on the latest conversation/output.
             self._planner.wait_idle()
@@ -198,76 +233,69 @@ class InternVLAN1AsyncAgent:
         if not look_down and not self._planner.has_result:
             if self._planner.can_submit:
                 self._observation_idx += 1
-                frame = self._capture_s2_frame(rgb, look_down, pose=pose)
-                submitted = self._planner.submit(
-                    self._infer_plan,
-                    rgb.copy(),
-                    depth.copy(),
-                    copy.deepcopy(pose),
-                    instruction,
-                    copy.deepcopy(intrinsic),
-                    look_down,
-                    frame,
-                )
-                if submitted:
-                    self.last_s2_idx = self._observation_idx
-                else:
-                    self._save_frame(frame)
-            return S2Output(output_action=[-1])
+                submitted = self._submit_plan(rgb, depth, pose, instruction, intrinsic, look_down, tick, captured_at)
+            return self._finish_tick(tick, 'cold_start', action=[-1], submitted=submitted)
 
         self._observation_idx += 1
         due = self._observation_idx - self.last_s2_idx > self.PLAN_STEP_GAP
         if (due or look_down) and self._planner.can_submit:
-            # Reserve the frame before another observation can enter the timeline.
-            frame = self._capture_s2_frame(rgb, look_down, pose=pose)
-            submitted = self._planner.submit(
-                self._infer_plan,
-                rgb.copy(),
-                depth.copy(),
-                copy.deepcopy(pose),
-                instruction,
-                copy.deepcopy(intrinsic),
-                look_down,
-                frame,
-            )
-            if submitted:
-                self.last_s2_idx = self._observation_idx
-            else:
-                self._save_frame(frame)
+            submitted = self._submit_plan(rgb, depth, pose, instruction, intrinsic, look_down, tick, captured_at)
         elif not look_down:
             self.step_no_infer(rgb, depth, pose)
 
         try:
-            generation, plan = self._planner.take(wait_idle=look_down)
+            _, plan, timing = self._planner.take_snapshot(wait_idle=look_down)
         except RuntimeError:
             self.last_s2_idx = float('-inf')
             raise
         if plan is None:
-            return S2Output(output_action=[0])
+            return self._finish_tick(tick, 'stop', action=[0], timing=timing, submitted=submitted)
+        stale = self._planner.stale_reason(timing, tick)
+        if stale:
+            self.last_s2_idx = float('-inf')
+            return self._finish_tick(tick, 'stale_plan', action=[-1], timing=timing, submitted=submitted, reason=stale)
+        selector = self._trajectory_selector
+        if look_down and selector is not None and selector.risk is not None:
+            selector.block('uncalibrated_camera_pose')
+            return self._finish_tick(tick, 'blocked', action=[-1], timing=timing, submitted=submitted,
+                                     selection=selector.stats)
 
         # Keep this complete plan snapshot until this S1 inference has finished.
-        processed_pixel_rgb = np.array(Image.fromarray(plan.rgb_memory).resize((224, 224))) / 255
-        processed_pixel_depth = np.array(Image.fromarray(plan.depth_memory).resize((224, 224)))
-        processed_rgb = np.array(Image.fromarray(rgb).resize((224, 224))) / 255
-        processed_depth = np.array(Image.fromarray(depth).resize((224, 224)))
-        rgbs = (
-            torch.stack([torch.from_numpy(processed_pixel_rgb), torch.from_numpy(processed_rgb)])
-            .unsqueeze(0)
-            .to(self.device)
-        )
-        depths = (
-            torch.stack([torch.from_numpy(processed_pixel_depth), torch.from_numpy(processed_depth)])
-            .unsqueeze(0)
-            .unsqueeze(-1)
-            .to(self.device)
-        )
+        system1_type = getattr(getattr(self, 'model', None), 'get_system1_type', lambda: '')()
+        started = time.monotonic()
+        rgbs, depths = self._s1_inputs.prepare(plan, rgb, depth, nextdit='nextdit' in system1_type)
+        pose_kwargs = {} if selector is None else {'pose': pose}
         with torch.no_grad():
-            trajectories = self.step_s1(plan.output_latent, rgbs, depths)
-            trajectory = traj_to_actions(trajectories, use_discrate_action=False)
-        # STOP received during S1 takes priority over its now-obsolete trajectory.
-        if not self._planner.is_current(generation):
-            return S2Output(output_action=[0])
-        return S2Output(output_trajectory=trajectory, output_pixel=plan.output_pixel)
+            trajectories = self.step_s1(plan.output_latent, rgbs, depths, **pose_kwargs)
+            trajectory = None if trajectories is None else traj_to_actions(trajectories, use_discrate_action=False)
+        s1_ms = (time.monotonic() - started) * 1000
+        tick_metrics = {'timing': timing, 'submitted': submitted, 's1_ms': s1_ms,
+                        'selection': None if selector is None else selector.stats}
+        if trajectory is None:
+            self.last_s2_idx = float('-inf')
+            return self._finish_tick(tick, 'blocked', action=[-1], **tick_metrics)
+        stale = self._planner.stale_reason(timing, tick)
+        if stale:
+            self.last_s2_idx = float('-inf')
+            if selector is not None:
+                selector.reset()
+            return self._finish_tick(tick, 'stale_plan', action=[-1], reason=stale, **tick_metrics)
+        return self._finish_tick(tick, 'trajectory', trajectory=trajectory, pixel=plan.output_pixel,
+                                 pose=pose, **tick_metrics)
+
+    def _finish_tick(self, tick, status, *, action=None, trajectory=None, pixel=None, pose=None, **metrics):
+        measured = (trajectory is not None and np.isfinite(trajectory).all()
+                    and np.shape(pose) == (3,) and np.isfinite(pose).all())
+        error = None
+        if measured and self._previous_trajectory is not None:
+            error = trajectory_prefix_error(*self._previous_trajectory, trajectory, pose)
+        event = self._planner.finish_tick(tick, status, trajectory_prefix_error_m=error, **metrics)
+        if event['status'] == 'stop':
+            action, trajectory, pixel = [0], None, None
+        elif trajectory is not None:
+            self._previous_trajectory = (trajectory, tuple(pose)) if measured else None
+        return S2Output(output_action=action, output_trajectory=trajectory, output_pixel=pixel,
+                        status=event['status'], metrics=event)
 
     def _prepare_s2_inputs(self, rgb, depth, pose, instruction, intrinsic, look_down, *, frame=None):
         if frame is None:
@@ -343,9 +371,10 @@ class InternVLAN1AsyncAgent:
         self.llm_output = self.processor.tokenizer.decode(
             output_ids[0][inputs.input_ids.shape[1] :], skip_special_tokens=True
         )
-        with open(f"{self.save_dir}/llm_output_{inference_idx: 04d}.txt", 'w') as f:
-            f.write(self.llm_output)
-        self.last_output_ids = copy.deepcopy(output_ids[0])
+        if self._save_debug_frames:
+            with open(f"{self.save_dir}/llm_output_{inference_idx: 04d}.txt", 'w', encoding='utf-8') as f:
+                f.write(self.llm_output)
+        self.last_output_ids = output_ids[0]
         print(f"output {inference_idx}  {self.llm_output} cost: {t1 - t0}s")
         if re.fullmatch(r'\s*STOP[.!。！]?\s*', self.llm_output, flags=re.IGNORECASE):
             return [0], None, None
@@ -359,6 +388,7 @@ class InternVLAN1AsyncAgent:
                     self._visual_history.set_anchor(frame)
         return None, trajectory_latents, pixel_goal
 
-    def step_s1(self, latent, rgb, depth):
-        all_trajs = self.model.generate_traj(latent, rgb, depth)
-        return all_trajs
+    def step_s1(self, latent, rgb, depth, *, pose=None):
+        selector = self._trajectory_selector
+        selection_kwargs = {} if selector is None else {'trajectory_selector': selector, 'trajectory_pose': pose}
+        return self.model.generate_traj(latent, rgb, depth, **selection_kwargs)

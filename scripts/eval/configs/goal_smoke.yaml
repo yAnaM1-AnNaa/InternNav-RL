@@ -1,0 +1,9 @@
+# Same R2R val_unseen episode as data/eval_multistep_smoke.yaml.
+# The route and the subtask boundaries are withheld from the planner.
+living_room_doors:
+  trajectory_id: 15
+  episode_id: 2
+  goal: Go to the chair by the open sliding doors in the living room.
+  total_time: 600
+  step_time: 90
+  max_subtasks: 8

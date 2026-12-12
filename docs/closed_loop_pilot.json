@@ -1,0 +1,477 @@
+{
+  "base": "906072c168a6b87ba0a416f2bd758752d9c28957",
+  "contacts_measured": false,
+  "dataset": "ALFRED small navigation subset, first four archives",
+  "heldout_scenes": [
+    "FloorPlan8"
+  ],
+  "isolated_s1": {
+    "replan": {
+      "gpu": "NVIDIA GeForce RTX 5090 D",
+      "latency": {
+        "cfg": {
+          "calls_per_second": 7.8322995727311975,
+          "median_ms": 125.43391399958637,
+          "n": 48,
+          "p95_ms": 141.1922138000591
+        },
+        "cfg_graph": {
+          "calls_per_second": 27.704903316327833,
+          "median_ms": 35.92967200029307,
+          "n": 48,
+          "p95_ms": 37.8543085000274
+        },
+        "conditional_only": {
+          "calls_per_second": 7.9754682823653615,
+          "median_ms": 124.41084650026824,
+          "n": 48,
+          "p95_ms": 136.97021855023195
+        },
+        "conditional_only_graph": {
+          "calls_per_second": 33.58031818266696,
+          "median_ms": 29.700604000026942,
+          "n": 48,
+          "p95_ms": 30.99729765031043
+        }
+      },
+      "max_abs_graph_delta_error": {
+        "cfg": 0.0,
+        "conditional_only": 0.0
+      },
+      "paired_mean_trajectory_difference_m": 0.003119213608187739,
+      "repeats": 12,
+      "rgb_graph_in_replay_modes": false,
+      "samples": 32,
+      "seed": 42,
+      "steps": 10,
+      "torch": "2.12.1+cu130"
+    },
+    "rgb": {
+      "gpu": "NVIDIA GeForce RTX 5090 D",
+      "latency": {
+        "cfg": {
+          "calls_per_second": 8.409294088267576,
+          "median_ms": 119.06338149992735,
+          "n": 48,
+          "p95_ms": 120.93717939965245
+        },
+        "cfg_graph": {
+          "calls_per_second": 32.03274707738357,
+          "median_ms": 31.2164424999537,
+          "n": 48,
+          "p95_ms": 31.269501899942043
+        },
+        "conditional_only": {
+          "calls_per_second": 8.456175890727101,
+          "median_ms": 117.67162050000479,
+          "n": 48,
+          "p95_ms": 122.18271930009905
+        },
+        "conditional_only_graph": {
+          "calls_per_second": 39.89815334731538,
+          "median_ms": 25.07522850009991,
+          "n": 48,
+          "p95_ms": 25.105469699792593
+        }
+      },
+      "max_abs_graph_delta_error": {
+        "cfg": 0.0,
+        "conditional_only": 0.0
+      },
+      "paired_mean_trajectory_difference_m": 0.003119213608187739,
+      "repeats": 12,
+      "rgb_graph_in_replay_modes": true,
+      "samples": 32,
+      "seed": 42,
+      "steps": 10,
+      "torch": "2.12.1+cu130"
+    }
+  },
+  "joint_prefix_pairs": 44,
+  "model": "InternRobotics/InternVLA-N1-DualVLN",
+  "navigation_success_measured": false,
+  "planner": {
+    "no-history_adapter": {
+      "action_accuracy": 0.7857142857142857,
+      "all_recorded_steps_exact": 0.0,
+      "answer_tokens": 75,
+      "done_precision": 1.0,
+      "done_recall": 0.25,
+      "exact_match": 0.21428571428571427,
+      "examples": 14,
+      "generated_actions": {
+        "BLOCKED": 0,
+        "DONE": 1,
+        "INVALID": 0,
+        "NEXT": 13
+      },
+      "mean_answer_ce": 0.7506205184119088,
+      "next_exact_match": 0.2,
+      "token_weighted_answer_ce": 0.7913065244754155,
+      "valid_rate": 1.0
+    },
+    "planning_adapter": {
+      "action_accuracy": 0.7857142857142857,
+      "all_recorded_steps_exact": 0.0,
+      "answer_tokens": 75,
+      "done_precision": 1.0,
+      "done_recall": 0.25,
+      "exact_match": 0.21428571428571427,
+      "examples": 14,
+      "generated_actions": {
+        "BLOCKED": 0,
+        "DONE": 1,
+        "INVALID": 0,
+        "NEXT": 13
+      },
+      "mean_answer_ce": 0.5669410899281502,
+      "next_exact_match": 0.2,
+      "token_weighted_answer_ce": 0.6614758489529292,
+      "valid_rate": 1.0
+    },
+    "planning_base": {
+      "action_accuracy": 0.0,
+      "all_recorded_steps_exact": 0.0,
+      "answer_tokens": 75,
+      "done_precision": null,
+      "done_recall": 0.0,
+      "exact_match": 0.0,
+      "examples": 14,
+      "generated_actions": {
+        "BLOCKED": 0,
+        "DONE": 0,
+        "INVALID": 14,
+        "NEXT": 0
+      },
+      "mean_answer_ce": 10.291076626096453,
+      "next_exact_match": 0.0,
+      "token_weighted_answer_ce": 9.401783548990885,
+      "valid_rate": 0.0
+    },
+    "rotate-goals_adapter": {
+      "action_accuracy": 0.7142857142857143,
+      "all_recorded_steps_exact": 0.0,
+      "answer_tokens": 75,
+      "done_precision": 0.5,
+      "done_recall": 0.25,
+      "exact_match": 0.14285714285714285,
+      "examples": 14,
+      "generated_actions": {
+        "BLOCKED": 0,
+        "DONE": 2,
+        "INVALID": 0,
+        "NEXT": 12
+      },
+      "mean_answer_ce": 0.6750357725790569,
+      "next_exact_match": 0.1,
+      "token_weighted_answer_ce": 0.766665944258372,
+      "valid_rate": 1.0
+    },
+    "rotate-images_adapter": {
+      "action_accuracy": 0.7857142857142857,
+      "all_recorded_steps_exact": 0.0,
+      "answer_tokens": 75,
+      "done_precision": 1.0,
+      "done_recall": 0.25,
+      "exact_match": 0.21428571428571427,
+      "examples": 14,
+      "generated_actions": {
+        "BLOCKED": 0,
+        "DONE": 1,
+        "INVALID": 0,
+        "NEXT": 13
+      },
+      "mean_answer_ce": 0.6761778369545937,
+      "next_exact_match": 0.2,
+      "token_weighted_answer_ce": 0.8021214413642883,
+      "valid_rate": 1.0
+    },
+    "seed1_adapter": {
+      "action_accuracy": 0.7857142857142857,
+      "all_recorded_steps_exact": 0.0,
+      "answer_tokens": 75,
+      "done_precision": 1.0,
+      "done_recall": 0.25,
+      "exact_match": 0.35714285714285715,
+      "examples": 14,
+      "generated_actions": {
+        "BLOCKED": 0,
+        "DONE": 1,
+        "INVALID": 0,
+        "NEXT": 13
+      },
+      "mean_answer_ce": 0.6402331218123436,
+      "next_exact_match": 0.4,
+      "token_weighted_answer_ce": 0.681489185889562,
+      "valid_rate": 1.0
+    },
+    "seed2_adapter": {
+      "action_accuracy": 0.7857142857142857,
+      "all_recorded_steps_exact": 0.0,
+      "answer_tokens": 75,
+      "done_precision": 1.0,
+      "done_recall": 0.25,
+      "exact_match": 0.21428571428571427,
+      "examples": 14,
+      "generated_actions": {
+        "BLOCKED": 0,
+        "DONE": 1,
+        "INVALID": 0,
+        "NEXT": 13
+      },
+      "mean_answer_ce": 0.6989268995821476,
+      "next_exact_match": 0.2,
+      "token_weighted_answer_ce": 0.7352079170942306,
+      "valid_rate": 1.0
+    }
+  },
+  "rgb_history": {
+    "anchor_frame_id": 0,
+    "bounded": {
+      "estimated_rgb_bytes_at_end": 31408128,
+      "frames_at_end": 71
+    },
+    "compared_timestamps": 2500,
+    "frames": 10000,
+    "p95_absolute_shift_frames": 126.0,
+    "p95_shift_fraction_of_elapsed_frames": 0.026681384418174043,
+    "rgb_size": [
+      384,
+      384
+    ],
+    "sample_every": 16,
+    "uniform": {
+      "estimated_rgb_bytes_at_end": 4423680000,
+      "frames_at_end": 10000
+    }
+  },
+  "sha256": {
+    "goal_pilot.pt": "d01b9bee10b3f5bfd1862becd566e00bcb97cc2d788ce4e9893bd7772a242ad5",
+    "head.pt": "847e7f3a085740d48364566805dd4053bc70d37ff4d6936089f1980360713edd",
+    "holdout.jsonl": "a131954aa8350a1761fb528f7bc5ad5387cb25ad922be7d2a2ed9cdea74b6e7f",
+    "seed1.pt": "a1f63e8b011979a7bc857a71e2cb2060f79ed1b9d55285f73b1a41578c77a9b8",
+    "seed2.pt": "677386d12ff1b9575b706a88eafd0e111efa6d3ac575b89dc9f63e60ab069994",
+    "train.jsonl": "0c5fb7059f9fdb125e1ce9f4783b08874ae860188cb4b4bbeabebc47af433dd0"
+  },
+  "stationary_120_ticks": {
+    "age1500": {
+      "emitted_plan_age_ms_p95": 1444.7268826501045,
+      "runs": 4,
+      "s1_latency_ms_p50": 26.730335499905777,
+      "s2_hz": 0.9719616696837511,
+      "stale_plan_rate": 0.035416666666666666,
+      "statuses": {
+        "cold_start": 4,
+        "stale_plan": 17,
+        "trajectory": 459
+      },
+      "trajectory_output_hz": 21.461045370837304,
+      "trajectory_prefix_error_m_mean": 0.05833356822955778,
+      "used_s2_plan_count": 4.5,
+      "used_s2_plan_hz": 0.8222729873414494
+    },
+    "age750": {
+      "emitted_plan_age_ms_p95": 735.920795487516,
+      "runs": 4,
+      "s1_latency_ms_p50": 27.282934375080004,
+      "s2_hz": 1.8052074663905788,
+      "stale_plan_rate": 0.12708333333333333,
+      "statuses": {
+        "cold_start": 4,
+        "stale_plan": 61,
+        "trajectory": 415
+      },
+      "trajectory_output_hz": 11.820172877369762,
+      "trajectory_prefix_error_m_mean": 0.047440410845162255,
+      "used_s2_plan_count": 14.75,
+      "used_s2_plan_hz": 1.6551535443986387
+    },
+    "age_cont": {
+      "emitted_plan_age_ms_p95": 1453.0210139749897,
+      "runs": 4,
+      "s1_latency_ms_p50": 28.3384578751793,
+      "s2_hz": 1.0336247249135235,
+      "stale_plan_rate": 0.04375,
+      "statuses": {
+        "cold_start": 4,
+        "stale_plan": 21,
+        "trajectory": 455
+      },
+      "trajectory_output_hz": 19.84361777148464,
+      "trajectory_prefix_error_m_mean": 0.051865604195029585,
+      "used_s2_plan_count": 5.25,
+      "used_s2_plan_hz": 0.8939482403378718
+    },
+    "cfg": {
+      "emitted_plan_age_ms_p95": 4305.270396000151,
+      "runs": 4,
+      "s1_latency_ms_p50": 33.07201150005312,
+      "s2_hz": 0.20954666037940686,
+      "stale_plan_rate": 0.0,
+      "statuses": {
+        "cold_start": 4,
+        "trajectory": 476
+      },
+      "trajectory_output_hz": 24.936052585149415,
+      "trajectory_prefix_error_m_mean": 0.08574122545281743,
+      "used_s2_plan_count": 1.0,
+      "used_s2_plan_hz": 0.20954666037940686
+    },
+    "continuity": {
+      "emitted_plan_age_ms_p95": 3785.9301334250404,
+      "runs": 4,
+      "s1_latency_ms_p50": 28.462999500334263,
+      "s2_hz": 0.23705508004316722,
+      "stale_plan_rate": 0.0,
+      "statuses": {
+        "cold_start": 4,
+        "trajectory": 476
+      },
+      "trajectory_output_hz": 28.209554525136898,
+      "trajectory_prefix_error_m_mean": 0.07892924970014742,
+      "used_s2_plan_count": 1.0,
+      "used_s2_plan_hz": 0.23705508004316722
+    },
+    "fast": {
+      "emitted_plan_age_ms_p95": 3618.5179522753742,
+      "runs": 4,
+      "s1_latency_ms_p50": 26.79921099979765,
+      "s2_hz": 0.24784204698782836,
+      "stale_plan_rate": 0.0,
+      "statuses": {
+        "cold_start": 4,
+        "trajectory": 476
+      },
+      "trajectory_output_hz": 29.493203591551577,
+      "trajectory_prefix_error_m_mean": 0.08576662089330579,
+      "used_s2_plan_count": 1.0,
+      "used_s2_plan_hz": 0.24784204698782836
+    }
+  },
+  "stationary_24_ticks": {
+    "continuity": {
+      "emitted_plan_age_ms_p95": 1225.9713217499893,
+      "runs": 4,
+      "s1_latency_ms_p50": 42.17283299999508,
+      "s2_hz": 0.6818554808674337,
+      "stale_plan_rate": 0.0,
+      "statuses": {
+        "cold_start": 4,
+        "trajectory": 92
+      },
+      "trajectory_output_hz": 15.682676059950975,
+      "trajectory_prefix_error_m_mean": 0.08826043152311258,
+      "used_s2_plan_count": 1.0,
+      "used_s2_plan_hz": 0.6818554808674337
+    },
+    "fast": {
+      "emitted_plan_age_ms_p95": 934.9163093499328,
+      "runs": 4,
+      "s1_latency_ms_p50": 26.83733725007187,
+      "s2_hz": 0.8659174171437105,
+      "stale_plan_rate": 0.0,
+      "statuses": {
+        "cold_start": 4,
+        "trajectory": 92
+      },
+      "trajectory_output_hz": 19.91610059430534,
+      "trajectory_prefix_error_m_mean": 0.08744597304806748,
+      "used_s2_plan_count": 1.0,
+      "used_s2_plan_hz": 0.8659174171437105
+    },
+    "graph": {
+      "emitted_plan_age_ms_p95": 1199.1655691000688,
+      "runs": 4,
+      "s1_latency_ms_p50": 39.80353224983446,
+      "s2_hz": 0.703171541011994,
+      "stale_plan_rate": 0.0,
+      "statuses": {
+        "cold_start": 4,
+        "trajectory": 92
+      },
+      "trajectory_output_hz": 16.17294544327586,
+      "trajectory_prefix_error_m_mean": 0.08747296910767115,
+      "used_s2_plan_count": 1.0,
+      "used_s2_plan_hz": 0.703171541011994
+    },
+    "original": {
+      "emitted_plan_age_ms_p95": 1277.603240325061,
+      "runs": 4,
+      "s1_latency_ms_p50": 139.56273300004796,
+      "s2_hz": 1.2073908042106525,
+      "stale_plan_rate": 0.0,
+      "statuses": {
+        "cold_start": 4,
+        "trajectory": 92
+      },
+      "trajectory_output_hz": 5.553997699369002,
+      "trajectory_prefix_error_m_mean": 0.06743548883677089,
+      "used_s2_plan_count": 5.0,
+      "used_s2_plan_hz": 1.2073908042106525
+    },
+    "rgb": {
+      "emitted_plan_age_ms_p95": 1054.9466175997622,
+      "runs": 4,
+      "s1_latency_ms_p50": 32.93145374982487,
+      "s2_hz": 0.7856422404928411,
+      "stale_plan_rate": 0.0,
+      "statuses": {
+        "cold_start": 4,
+        "trajectory": 92
+      },
+      "trajectory_output_hz": 18.069771531335345,
+      "trajectory_prefix_error_m_mean": 0.08747296910767115,
+      "used_s2_plan_count": 1.0,
+      "used_s2_plan_hz": 0.7856422404928411
+    }
+  },
+  "stationary_prefix_m": {
+    "continuity_only": 0.02005413615933078,
+    "default_mean": 0.05414507185563955,
+    "medoid": 0.1831505845151644
+  },
+  "teacher_proxy_only": {
+    "config": {
+      "batch_size": 16,
+      "device": "cpu",
+      "epochs": 20,
+      "hidden_dim": 128,
+      "learning_rate": 0.001,
+      "numpy": "1.26.4",
+      "seed": 0,
+      "torch": "2.5.1+cpu"
+    },
+    "metrics": {
+      "test": {
+        "false_block_count": 197,
+        "false_block_rate": 0.39087301587301587,
+        "false_pass_count": 38,
+        "false_pass_rate": 0.15261044176706828,
+        "frames": 3,
+        "scored_free_patches": 504,
+        "scored_obstacle_patches": 249,
+        "teacher_mae": 0.10474828630685806,
+        "teacher_patches": 753,
+        "train_mean_teacher_mae": 0.138531893491745
+      },
+      "validation": {
+        "false_block_count": 204,
+        "false_block_rate": 0.48226950354609927,
+        "false_pass_count": 4,
+        "false_pass_rate": 0.0449438202247191,
+        "frames": 2,
+        "scored_free_patches": 423,
+        "scored_obstacle_patches": 89,
+        "teacher_mae": 0.1321951150894165,
+        "teacher_patches": 512,
+        "train_mean_teacher_mae": 0.09878614544868469
+      }
+    },
+    "teacher_threshold": 0.5,
+    "threshold": 0.45908528566360474,
+    "threshold_source": "validation_teacher_cost_proxy"
+  },
+  "train_scenes": [
+    "FloorPlan15"
+  ]
+}

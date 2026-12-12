@@ -1,0 +1,17 @@
+{
+  "samples": 32,
+  "steps": 10,
+  "risk": {
+    "head": "head.pt",
+    "ground_to_patch": null,
+    "radius_m": null,
+    "horizon_m": null,
+    "max_unknown_fraction": null
+  },
+  "continuity": {
+    "horizon_m": 1.0,
+    "max_cross_track_m": 0.4,
+    "weight": 2.0,
+    "blend": 0.5
+  }
+}

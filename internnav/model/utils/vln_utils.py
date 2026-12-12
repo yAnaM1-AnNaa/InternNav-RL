@@ -60,7 +60,7 @@ def chunk_token(dp_actions):
     return out_list
 
 
-def traj_to_actions(dp_actions, use_discrate_action=True):
+def traj_to_actions(dp_actions, use_discrate_action=True, *, return_trajectory=False):
     def reconstruct_xy_from_delta(delta_xyt):
         """
         Input:
@@ -131,6 +131,8 @@ def traj_to_actions(dp_actions, use_discrate_action=True):
     trajectory = np.mean(all_trajectory, axis=0)
     if use_discrate_action:
         actions = trajectory_to_discrete_actions_close_to_goal(trajectory)
+        if return_trajectory:
+            return actions, trajectory
         return actions
     else:
         return trajectory
@@ -157,6 +159,8 @@ class S2Output:
     output_latent: Optional[torch.Tensor] = None
     rgb_memory: Optional[np.ndarray] = None  # 用于记录pixel goal那一帧的rgb
     depth_memory: Optional[np.ndarray] = None  # 用于记录pixel goal那一帧的depth
+    status: Optional[str] = None
+    metrics: Optional[dict] = None
 
     def validate(self):
         """确保output_action、output_pixel和output_latent中只有一个为非None"""
@@ -181,6 +185,7 @@ class S1Output:
     linear_velocity: Optional[float] = None  # Linear velocity
     angular_velocity: Optional[float] = None  # Angular velocity
     vis_image: Optional[np.ndarray] = None
+    trajectory_metrics: Optional[dict] = None
 
 
 def image_resize(

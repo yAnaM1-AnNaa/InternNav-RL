@@ -559,7 +559,9 @@ def apply_instruction_tasks(episodes, tasks):
             if field in task:
                 episode[field] = task[field]
         episode['instruction_task'] = dict(task, name=name, order=order)
-        episode['instruction']['instruction_text'] = next(iter(task['instructions'].values()))
+        episode['instruction']['instruction_text'] = (
+            task['goal'] if 'goal' in task else next(iter(task['instructions'].values()))
+        )
         # Separate results for distinct tasks, including tasks sharing the same source episode.
         task_id = sha256(json.dumps([name, task]).encode()).hexdigest()[:12]
         episode['path_key'] = f"{episode['trajectory_id']}_{episode['episode_id']}_{task_id}"

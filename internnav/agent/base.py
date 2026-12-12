@@ -34,4 +34,7 @@ class Agent:
         """
         Init a agent instance from a config.
         """
+        if config.model_name not in cls.agents:
+            from internnav.agent import load_agent
+            load_agent(config.model_name)
         return cls.agents[config.model_name](config)

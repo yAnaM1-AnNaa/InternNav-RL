@@ -31,6 +31,8 @@ from PIL import Image
 
 from internnav.model.basemodel.internvla_n1.planning_memory import isaac_planar_pose
 from internnav.model.utils.visual_history import VisualHistory
+from internnav.utils.sys1_inputs import Sys1Inputs
+from internnav.utils.trajectory_metrics import trajectory_prefix_error
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -42,7 +44,9 @@ def load_file(name, path):
     return module
 
 
-LatestLatentPlanner = load_file('latent_planner', 'internnav/utils/latent_planner.py').LatestLatentPlanner
+planner_module = load_file('latent_planner', 'internnav/utils/latent_planner.py')
+LatestLatentPlanner = planner_module.LatestLatentPlanner
+PlanTiming = planner_module.PlanTiming
 Task = load_file('instruction_task', 'internnav/utils/instruction_task.py').InstructionTask
 
 
@@ -54,7 +58,7 @@ class Output(SimpleNamespace):
 
 
 def load_definition(path, name, extra=None):
-    tree = ast.parse((ROOT / path).read_text())
+    tree = ast.parse((ROOT / path).read_text(encoding='utf-8'))
     node = next(node for node in tree.body if isinstance(node, (ast.ClassDef, ast.FunctionDef)) and node.name == name)
     node.decorator_list = []
     namespace = dict(globals(), S1Input=Output, S2Input=Output, S1Output=Output, S2Output=Output,
@@ -81,15 +85,20 @@ def plan(number, stop=False):
 def make_agent():
     agent = RealAgent.__new__(RealAgent)
     agent.device = torch.device('cpu')
+    agent._s1_inputs = Sys1Inputs(agent.device)
+    agent._save_debug_frames = False
     agent._planner = LatestLatentPlanner()
     agent._step_lock = threading.Lock()
     agent._history_lock = threading.RLock()
     agent._anchor_prefix_cache = None
     agent._planning_memory = None
+    agent._trajectory_selector = None
+    agent._previous_trajectory = None
     agent._visual_history = VisualHistory()
     agent.resize_w = agent.resize_h = 4
     agent.episode_idx = 0
     agent._observation_idx = 0
+    agent._tick_idx = 0
     agent.last_s2_idx = 0
     agent.PLAN_STEP_GAP = 1000
     agent.step_no_infer = Mock()
@@ -208,6 +217,67 @@ class PlannerTests(unittest.TestCase):
 
 
 class AgentTests(unittest.TestCase):
+    def test_nextdit_reuses_processed_anchor_rgb_and_skips_depth(self):
+        cache = Sys1Inputs(torch.device('cpu'))
+        anchor = plan(1)
+        with patch.object(cache, '_rgb', wraps=cache._rgb) as convert:
+            rgb1, depth1 = cache.prepare(anchor, inputs(20)[0], None, nextdit=True)
+            rgb2, depth2 = cache.prepare(anchor, inputs(40)[0], None, nextdit=True)
+            self.assertEqual(convert.call_count, 3)
+        self.assertEqual(rgb1.shape, (1, 2, 224, 224, 3))
+        self.assertEqual(rgb1.dtype, torch.float32)
+        self.assertIsNone(depth1)
+        self.assertIsNone(depth2)
+        torch.testing.assert_close(rgb1[:, 0], rgb2[:, 0])
+        self.assertAlmostEqual(float(rgb1[0, 1, 0, 0, 0]), 20 / 255)
+        self.assertAlmostEqual(float(rgb2[0, 1, 0, 0, 0]), 40 / 255)
+
+    def test_replaced_pending_plans_are_counted_once_and_latest_plan_is_reused(self):
+        agent = make_agent()
+        started = time.monotonic()
+        agent._tick_idx = 2
+        agent._planner.publish(0, plan(1), timing=PlanTiming(0, started, 10.0))
+        agent._planner.publish(0, plan(2), timing=PlanTiming(1, started, 11.0))
+        first = agent.step(*inputs())
+        second = agent.step(*inputs())
+        self.assertEqual(first.metrics['s2_completed'], [{'s2_plan_id': 0, 's2_ms': 10.0},
+                                                         {'s2_plan_id': 1, 's2_ms': 11.0}])
+        self.assertEqual(first.metrics['s2_plan_id'], 1)
+        self.assertEqual(first.metrics['s2_age_ticks'], 1)
+        self.assertFalse(first.metrics['s2_reused'])
+        self.assertEqual(second.metrics['s2_completed'], [])
+        self.assertTrue(second.metrics['s2_reused'])
+        self.assertIsNotNone(second.metrics['s1_ms'])
+        json.dumps(second.metrics, allow_nan=False)
+
+    def test_expired_latent_holds_position_without_running_s1(self):
+        agent = make_agent()
+        agent._planner = LatestLatentPlanner(max_age_ticks=1)
+        agent._tick_idx = 2
+        agent._planner.publish(0, plan(1), timing=PlanTiming(0, time.monotonic(), 8.0))
+        result = agent.step(*inputs())
+        self.assertEqual(result.output_action, [-1])
+        self.assertEqual(result.status, 'stale_plan')
+        self.assertEqual(result.metrics['reason'], 'max_age_ticks')
+        self.assertIsNone(result.output_trajectory)
+        agent.step_s1.assert_not_called()
+        self.assertEqual(agent.last_s2_idx, float('-inf'))
+
+    def test_trajectory_selector_receives_measured_pose_and_blocks_without_stop(self):
+        agent = make_agent()
+        agent._planner.publish(0, plan(1))
+        agent._trajectory_selector = SimpleNamespace(stats={'blocked': True, 'reason': 'no_risk_admissible_candidate'})
+        agent.step_s1.return_value = None
+        rgb, depth, _, instruction, intrinsic = inputs()
+        pose = np.array([1.0, 2.0, 0.45])
+        result = agent.step(rgb, depth, pose, instruction, intrinsic)
+        self.assertIs(agent.step_s1.call_args.kwargs['pose'], pose)
+        self.assertEqual(result.output_action, [-1])
+        self.assertEqual(result.status, 'blocked')
+        self.assertTrue(result.metrics['blocked'])
+        self.assertEqual(result.metrics['reason'], 'no_risk_admissible_candidate')
+        self.assertIsNone(result.output_trajectory)
+
     def test_s1_keeps_plan_until_finished_then_uses_newest_with_matching_frame(self):
         agent = make_agent()
         agent._planner.publish(0, plan(1))
@@ -301,6 +371,7 @@ class AgentTests(unittest.TestCase):
         agent._step_lock = threading.Lock()
         agent.mode = 'partial_async'
         agent.device = torch.device('cpu')
+        agent._s1_inputs = Sys1Inputs(agent.device)
         agent.episode_step = 0
         agent._last_s2_step = 0
         agent.sys2_max_forward_step = 100
@@ -326,6 +397,7 @@ class AgentTests(unittest.TestCase):
         agent._step_lock = threading.Lock()
         agent.mode = 'sync'
         agent.device = torch.device('cpu')
+        agent._s1_inputs = Sys1Inputs(agent.device)
         agent.camera_intrinsic = np.eye(4)
         agent.episode_step = 0
         agent._last_s2_step = -8
@@ -364,6 +436,7 @@ class AgentTests(unittest.TestCase):
         agent._step_lock = threading.Lock()
         agent.mode = 'partial_async'
         agent.device = torch.device('cpu')
+        agent._s1_inputs = Sys1Inputs(agent.device)
         agent.camera_intrinsic = np.eye(4)
         agent.episode_step = 0
         agent._last_s2_step = -2
@@ -516,6 +589,7 @@ class AgentTests(unittest.TestCase):
         agent._step_lock = threading.Lock()
         agent.mode = 'partial_async'
         agent.device = torch.device('cpu')
+        agent._s1_inputs = Sys1Inputs(agent.device)
         agent.camera_intrinsic = np.eye(4)
         agent.episode_step = 0
         agent._last_s2_step = -8

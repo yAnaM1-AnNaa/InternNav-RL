@@ -1,0 +1,8 @@
+{
+  "continuity": {
+    "horizon_m": 1.0,
+    "max_cross_track_m": 0.4,
+    "weight": 2.0,
+    "blend": 0.5
+  }
+}

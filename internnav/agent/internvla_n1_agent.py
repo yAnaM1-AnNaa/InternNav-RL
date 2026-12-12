@@ -1,6 +1,7 @@
 import copy
 import os
 import threading
+import time
 from contextlib import nullcontext
 
 import cv2
@@ -20,6 +21,8 @@ from internnav.model.utils.vln_utils import S1Input, S1Output, S2Input, S2Output
 
 from internnav.model.basemodel.internvla_n1.planning_memory import isaac_planar_pose
 from internnav.utils.latent_planner import LatestLatentPlanner
+from internnav.utils.sys1_inputs import Sys1Inputs
+from internnav.utils.trajectory_metrics import trajectory_prefix_error
 
 
 @Agent.register('internvla_n1')
@@ -68,7 +71,9 @@ class InternVLAN1Agent(Agent):
         self.s2_output = S2Output()
         self.s1_output = S1Output()
 
-        self._planner = LatestLatentPlanner()
+        self._planner = LatestLatentPlanner.from_environment()
+        self._s1_inputs = Sys1Inputs(self.device)
+        self._previous_trajectory = None
         self._step_lock = threading.Lock()
         self._last_s2_step = -self.sys2_max_forward_step
 
@@ -88,6 +93,8 @@ class InternVLAN1Agent(Agent):
 
     def _reset_state(self, reset_index=None, *, preserve_memory=False):
         self._last_s2_step = -self.sys2_max_forward_step
+        self._previous_trajectory = None
+        self._s1_inputs.reset()
         if reset_index is not None:
             self.episode_idx += 1
             if self.vis_debug:
@@ -158,6 +165,7 @@ class InternVLAN1Agent(Agent):
 
     def _step(self, obs):
         mode = self.mode  # 'sync', 'partial_async'
+        captured_at = time.monotonic()
 
         obs = obs[0]  # do not support batch_env currently?
         rgb = obs['rgb']
@@ -171,7 +179,8 @@ class InternVLAN1Agent(Agent):
             # Reserve the frame before another observation can enter the timeline.
             frame = self.policy.capture_s2_frame(rgb, pose=pose)
             submitted = self._planner.submit(
-                self._infer_plan, rgb.copy(), depth.copy(), pose, instruction, self.episode_step, frame
+                self._infer_plan, rgb.copy(), depth.copy(), pose, instruction, self.episode_step, frame,
+                source_tick=self.episode_step, captured_at=captured_at,
             )
             if submitted:
                 self._last_s2_step = self.episode_step
@@ -181,64 +190,59 @@ class InternVLAN1Agent(Agent):
         # Cold start at the beginning of each task step (after __init__ or reset):
         # stand still for one step while S2 computes the initial latent in the background.
         if mode != 'sync' and not had_result and submitted:
-            self.episode_step += 1
-            return [{'action': [-1], 'ideal_flag': True}]
+            return self._finish_tick([-1], 'cold_start', submitted=submitted)
 
         try:
-            generation, plan = self._planner.take(wait_idle=(mode == 'sync'))
+            _, plan, timing = self._planner.take_snapshot(wait_idle=(mode == 'sync'))
         except RuntimeError:
             self._last_s2_step = -self.sys2_max_forward_step
             raise
         if plan is None:
-            return [{'action': [0], 'ideal_flag': True}]
+            return self._finish_tick([0], 'stop', timing=timing, submitted=submitted)
+        stale = self._planner.stale_reason(timing, self.episode_step)
+        if stale:
+            self._last_s2_step = -self.sys2_max_forward_step
+            return self._finish_tick([-1], 'stale_plan', timing=timing, submitted=submitted, reason=stale)
         self.s2_output = plan
         self.output_pixel = copy.deepcopy(plan.output_pixel)
         self.look_down = False
-        use_async_s1 = mode != 'sync' or 'async' in getattr(
+        system1_type = getattr(
             getattr(self.policy, 'model', None), 'get_system1_type', lambda: ''
         )()
+        use_async_s1 = mode != 'sync' or 'async' in system1_type
+        started = time.monotonic()
         if use_async_s1:
-            processed_pixel_rgb = (
-                np.array(Image.fromarray(plan.rgb_memory).resize((224, 224))) / 255.0
-            )
-            processed_pixel_depth = (
-                np.array(Image.fromarray(plan.depth_memory[:, :, 0]).resize((224, 224))) * 10.0
-            )
-            processed_pixel_depth[processed_pixel_depth > self.sys1_depth_threshold] = self.sys1_depth_threshold
-
-            processed_rgb = np.array(Image.fromarray(rgb).resize((224, 224))) / 255.0
-            processed_depth = (
-                np.array(Image.fromarray(depth[:, :, 0]).resize((224, 224))) * 10.0
-            )  # should be 0-10m
-            processed_depth[processed_depth > self.sys1_depth_threshold] = self.sys1_depth_threshold
-
-            rgbs = (
-                torch.stack([torch.from_numpy(processed_pixel_rgb), torch.from_numpy(processed_rgb)])
-                .unsqueeze(0)
-                .to(self.device)
-            )  # [1, 2, 224, 224, 3]
-            depths = (
-                torch.stack([torch.from_numpy(processed_pixel_depth), torch.from_numpy(processed_depth)])
-                .unsqueeze(0)
-                .unsqueeze(-1)
-                .to(self.device)
-            )  # [1, 2, 224, 224, 1]
-            self.s1_output = self.policy.s1_step_latent(rgbs, depths, plan.output_latent)
+            rgbs, depths = self._s1_inputs.prepare(plan, rgb, depth, nextdit='nextdit' in system1_type,
+                                                   depth_scale=10.0, depth_cap=self.sys1_depth_threshold)
         else:
-            self.s1_output = self.policy.s1_step_latent(rgb, depth * 10000.0, plan.output_latent)
+            rgbs, depths = rgb, None if 'nextdit' in system1_type else depth * 10000.0
 
-        if not self._planner.is_current(generation):
-            return [{'action': [0], 'ideal_flag': True}]
-        # Execute a short prefix, then replan from the next observation.
-        output = {'action': self.s1_output.idx[:1] or [-1]}
+        pose_kwargs = {} if pose is None else {'pose': pose}
+        self.s1_output = self.policy.s1_step_latent(rgbs, depths, plan.output_latent, **pose_kwargs)
+        s1_ms = (time.monotonic() - started) * 1000
+        selection = getattr(self.s1_output, 'trajectory_metrics', None) or {}
+        tick_metrics = {'timing': timing, 'submitted': submitted, 's1_ms': s1_ms, 'selection': selection}
+
         self.sys1_infer_times += 1
         self.dual_forward_step = self.episode_step - self._last_s2_step
+        if selection.get('blocked'):
+            self._last_s2_step = -self.sys2_max_forward_step
+            return self._finish_tick([-1], 'blocked', **tick_metrics)
+        stale = self._planner.stale_reason(timing, self.episode_step)
+        if stale:
+            self._last_s2_step = -self.sys2_max_forward_step
+            selector = getattr(self.policy, '_trajectory_selector', None)
+            if selector is not None:
+                selector.reset()
+            return self._finish_tick([-1], 'stale_plan', reason=stale, **tick_metrics)
+
+        # Execute one action from the continuous proposal and replan at the next observation.
+        action = self.s1_output.idx[:1] or [-1]
 
         # Visualization
         if self.vis_debug:
             vis = rgb.copy()
-            if 'action' in output:
-                vis = cv2.putText(vis, str(output['action'][0]), (50, 50), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 255, 0), 2)
+            vis = cv2.putText(vis, str(action[0]), (50, 50), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 255, 0), 2)
             if self.output_pixel is not None:
                 pixel = self.output_pixel
                 vis = cv2.putText(
@@ -261,10 +265,22 @@ class InternVLAN1Agent(Agent):
                 )
                 self.fps_writer2.append_data(self.s1_output.vis_image)
 
-        self.episode_step += 1
-        if 'action' in output:
-            return [{'action': output['action'], 'ideal_flag': True}]
-        elif 'velocity' in output:
-            return [{'action': output['velocity'], 'ideal_flag': False}]
+        status = 'hold' if action == [-1] else 'trajectory'
+        return self._finish_tick(action, status, trajectory=getattr(self.s1_output, 'trajectory', None),
+                                 pose=pose, **tick_metrics)
+
+    def _finish_tick(self, action, status, *, trajectory=None, pose=None, **metrics):
+        error = None
+        measured = (status == 'trajectory' and trajectory is not None and np.isfinite(trajectory).all()
+                    and pose is not None and np.isfinite(pose).all())
+        previous = getattr(self, '_previous_trajectory', None)
+        if measured and previous is not None:
+            error = trajectory_prefix_error(*previous, trajectory, pose)
+        event = self._planner.finish_tick(self.episode_step, status, trajectory_prefix_error_m=error, **metrics)
+        if event['status'] == 'stop':
+            action = [0]
         else:
-            assert False
+            self.episode_step += 1
+            if status == 'trajectory':
+                self._previous_trajectory = (trajectory, pose) if measured else None
+        return [{'action': action, 'ideal_flag': True, 'status': event['status'], 'metrics': event}]

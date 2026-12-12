@@ -19,6 +19,7 @@ from internnav.model.basemodel.internvla_n1.internvla_n1 import (
     InternVLAN1ModelConfig,
 )
 from internnav.model.basemodel.internvla_n1.planning_memory import PlanningMemory
+from internnav.model.utils.trajectory_selection import TrajectorySelector
 from internnav.model.utils.visual_history import VisualHistory
 from internnav.model.utils.vln_utils import (
     S1Output,
@@ -39,7 +40,7 @@ class InternVLAN1Net(PreTrainedModel):
         self.model = InternVLAN1ForCausalLM.from_pretrained(
             self.model_config.model_path,
             torch_dtype=torch.bfloat16,
-            attn_implementation="flash_attention_2",
+            attn_implementation=os.getenv('INTERNVL_ATTN_IMPLEMENTATION', 'flash_attention_2'),
             device_map={"": self.model_config.device},
         )
 
@@ -54,6 +55,9 @@ class InternVLAN1Net(PreTrainedModel):
         self.num_history = self.model_config.num_history
         self.num_future_steps = self.model_config.num_future_steps
         self.continuous_traj = self.model_config.continuous_traj
+        self._trajectory_selector = TrajectorySelector.from_environment(self.model.device)
+        if self._trajectory_selector is not None and not self.continuous_traj:
+            raise ValueError('Trajectory selection requires continuous NextDiT outputs before action conversion')
         self.resize_w = self.model_config.resize_w
         self.resize_h = self.model_config.resize_h
 
@@ -96,6 +100,8 @@ class InternVLAN1Net(PreTrainedModel):
 
     def reset(self, *, preserve_memory=False):
         with self._history_lock:
+            if self._trajectory_selector is not None:
+                self._trajectory_selector.reset()
             self.conversation_history = []
             self.llm_output = ""
             self.input_images = []
@@ -221,19 +227,29 @@ class InternVLAN1Net(PreTrainedModel):
                         self._visual_history.set_anchor(frame)
         return output
 
-    def s1_step_latent(self, rgb, depth, latent):
+    def s1_step_latent(self, rgb, depth, latent, *, pose=None):
+        selector = self._trajectory_selector
+        selection_kwargs = {} if selector is None else {'trajectory_selector': selector, 'trajectory_pose': pose}
         with torch.no_grad():
             dp_actions = self.model.generate_traj(
-                traj_latents=latent, images_dp=rgb, depths_dp=depth
-            )  # use_aysnc based on MODEL
+                traj_latents=latent, images_dp=rgb, depths_dp=depth, **selection_kwargs
+            )
 
+        if dp_actions is None:
+            return S1Output(idx=[], trajectory_metrics=selector.stats.copy())
+
+        trajectory = None
         if self.continuous_traj:
-            action_list = traj_to_actions(dp_actions)
+            action_list, trajectory = traj_to_actions(dp_actions, return_trajectory=True)
+            # Simulation executes only the first discrete action, which can leave the sampled path.
+            if selector is not None and action_list[:1] == [1]:
+                if not selector.check_execution_path(((0.0, 0.0), (0.25, 0.0))):
+                    return S1Output(idx=[], trajectory_metrics=selector.stats.copy())
         else:
             random_choice = np.random.choice(dp_actions.shape[0])
             action_list = chunk_token(dp_actions[random_choice])
 
         action_list = [x for x in action_list if x != 0]
 
-        output = S1Output(idx=action_list[:4])
-        return output
+        stats = None if selector is None else selector.stats.copy()
+        return S1Output(idx=action_list[:4], trajectory=trajectory, trajectory_metrics=stats)

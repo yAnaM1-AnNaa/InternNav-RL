@@ -216,6 +216,8 @@ class VLNEvalTask(BaseTask):
         dones, reason = self.done_checker.execute(obs, action_name, self.step_count)
         self._done = dones[0]
         if self._done:
+            obs['stopped'] = action_name == 'stop'
+            # The runner updates live steps and skips metrics for finished tasks.
             self.update_metrics({self.robot_name: obs})
             obs['metrics'] = self.calculate_metrics()
 

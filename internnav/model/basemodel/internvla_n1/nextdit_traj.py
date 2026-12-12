@@ -106,6 +106,11 @@ class LuminaNextDiTBlock(nn.Module):
             ffn_dim_multiplier=ffn_dim_multiplier,
         )
 
+        # Released DualVLN uses a 1024-wide gated FFN. Older diffusers applied
+        # the 2/3 reduction internally. Newer versions take inner_dim literally.
+        if dim == 384 and ffn_dim_multiplier is None and self.feed_forward.linear_1.out_features != 1024:
+            self.feed_forward = LuminaFeedForward(dim=dim, inner_dim=1024, multiple_of=multiple_of)
+
         self.norm1 = LuminaRMSNormZero(
             embedding_dim=dim,
             norm_eps=norm_eps,
@@ -291,10 +296,6 @@ class LuminaNextDiT2DModel(ModelMixin, ConfigMixin):
         # self.final_layer = LuminaFinalLayer(hidden_size, patch_size, self.out_channels)
 
         assert (hidden_size // num_attention_heads) % 4 == 0, "2d rope needs head dim to be divisible by 4"
-
-    def _set_gradient_checkpointing(self, module, value=False):
-        if hasattr(module, "gradient_checkpointing"):
-            module.gradient_checkpointing = value
 
     def forward(
         self,

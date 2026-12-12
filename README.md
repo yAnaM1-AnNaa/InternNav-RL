@@ -1,5 +1,11 @@
 # InternNav-RL
 
+## Goal-conditioned DualVLN experiments
+
+[复现实验与使用说明](docs/closed_loop_vln.md) · [试验结果与局限](docs/closed_loop_pilot.md) · [轨迹选择与风险标定](docs/nextdit_trajectory_selection.md) · [配对评估](docs/navigation_evaluation.md)
+
+Provide one destination with `--goal` or a YAML `goal` field. The high-level planner can run a goal-specific LoRA on the shared navigation model. It revisits the goal after each attempted subtask. Existing scripted instructions are supported. Risk filtering requires a calibrated camera and a trained patch head. The experimental CUDA Graph and continuity options are opt-in.
+
 ## To Do
 
 + [ ] Zero-FiLM layer
@@ -22,7 +28,7 @@
 
 ### System 2 memory for multi-step instructions
 
-The first frame that yields pixel coordinates becomes the task anchor. Subsequent planning calls use the anchor, up to four uniformly sampled observations after it, and the current image. A look-down observation can become the anchor. Subinstruction transitions keep the frame timeline and bounded frame-embedding cache; a new task clears both. Exact uniform sampling retains RGB observations on the host for the duration of the task.
+The first frame that yields pixel coordinates becomes the task anchor, including when the camera is looking down. Before the anchor, System 2 samples up to five past observations. Afterward it keeps the anchor and samples up to four observations captured after it. Each prompt also includes the current image. The default visual history retains 32 recent RGB observations and up to 64 older observations, spaced progressively farther apart on long routes. It samples the closest retained observations to evenly spaced points in the capture timeline. Subinstruction transitions preserve the timeline and frame-embedding cache. A new task clears both. Set `INTERNVL_VISUAL_HISTORY_MODE=uniform` to reproduce the previous exact uniform sampler, which retains every normal RGB observation on the host and uses the configured history count before the anchor.
 
 Set `INTERNVL_ENABLE_ANCHOR_PREFIX_CACHE=1` to opt in to reusing decoder keys and values through the first anchor image. A change of instruction or anchor invalidates that prefix. The default is off pending deployment validation.
 

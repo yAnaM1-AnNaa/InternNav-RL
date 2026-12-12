@@ -8,12 +8,14 @@ import tempfile
 import threading
 import time
 import unittest
+import weakref
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Union
+from unittest.mock import patch
 
 import numpy as np
 import torch
@@ -66,6 +68,53 @@ class VisualHistoryTests(unittest.TestCase):
         self.assertEqual([f.frame_id for f in history.select(frames[5], 8)], [2, 3, 4])
         self.assertEqual([f.frame_id for f in history.select(frames[3], 0)], [2])
 
+    @patch.dict('os.environ', {'INTERNVL_VISUAL_HISTORY_MODE': 'bounded'})
+    def test_long_history_keeps_anchor_and_bounds_rgb_retention(self):
+        history = VisualHistory()
+        history.capture(None)
+        anchor = history.capture(None, look_down=True)
+        history.set_anchor(anchor)
+        old_frames = []
+        for index in range(10_000):
+            current = history.capture(None)
+            old_frames.append(weakref.ref(current))
+            if index == 4_000:
+                reserved = current
+
+        self.assertLessEqual(sum(ref() is not None for ref in old_frames), 96 + 1)  # reserved is held by the caller
+        self.assertIs(history.anchor, anchor)
+        self.assertEqual(current.history_index, 10_000)
+        self.assertEqual(current.frame_id, 10_001)
+
+        selection = history.select(current, 8)
+        self.assertIs(selection[0], anchor)
+        sampled = [frame.history_index for frame in selection[1:]]
+        self.assertEqual(sampled, sorted(set(sampled)))
+        self.assertEqual(len(sampled), 4)
+        self.assertEqual(sampled[-1], current.history_index - 1)
+        for position, target in zip(sampled, np.linspace(1, 9_999, 4)):
+            self.assertLessEqual(abs(position - target), 256)
+
+        delayed = history.select(reserved, 8)
+        self.assertEqual(len(delayed), 5)
+        self.assertIs(delayed[0], anchor)
+        self.assertTrue(all(frame.frame_id < reserved.frame_id for frame in delayed))
+
+    def test_uniform_mode_reproduces_configured_baseline(self):
+        for mode, expected in (('bounded', 5), ('uniform', 7)):
+            with self.subTest(mode=mode), patch.dict('os.environ', {'INTERNVL_VISUAL_HISTORY_MODE': mode}):
+                history = VisualHistory()
+                for index in range(1_000):
+                    current = history.capture(None)
+                    if index == 2:
+                        waypoint = current
+                selection = history.select(current, 7)
+                self.assertEqual(len(selection), expected)
+                if mode == 'uniform':
+                    self.assertEqual([frame.frame_id for frame in selection], list(np.linspace(0, 998, 7, dtype=int)))
+                    history.set_anchor(waypoint)
+                    self.assertEqual([frame.frame_id for frame in history.select(current, 7)], [2, 3, 334, 666, 998])
+
     def test_delayed_inference_uses_look_down_capture_and_reset_preserves_timeline(self):
         for filename, name, realworld in (
             (POLICY, 'InternVLAN1Net', False),
@@ -93,6 +142,9 @@ class VisualHistoryTests(unittest.TestCase):
         agent._history_lock = threading.RLock()
         agent._step_lock = threading.Lock()
         agent._planner = SimpleNamespace(reset=lambda: None)
+        agent._s1_inputs = SimpleNamespace(reset=lambda: None)
+        agent._save_debug_frames = False
+        agent._trajectory_selector = None
         agent._planning_memory = PlanningMemory(PlanningMemoryAdapter(16, 4))
         agent._visual_history = VisualHistory()
         agent._frame_embedding_cache = object()

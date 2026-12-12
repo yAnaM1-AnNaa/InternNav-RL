@@ -1,3 +1,6 @@
+import os
+from bisect import bisect_left
+from collections import deque
 from dataclasses import dataclass
 
 import numpy as np
@@ -15,17 +18,39 @@ class VisualFrame:
 class VisualHistory:
     """Record the task's normal observations and the first waypoint frame."""
 
+    _RECENT_LIMIT = 32
+    _ARCHIVE_LIMIT = 64
+
     def __init__(self):
-        self._frames = []
+        mode = os.getenv('INTERNVL_VISUAL_HISTORY_MODE', 'bounded')
+        if mode not in ('bounded', 'uniform'):
+            raise ValueError('INTERNVL_VISUAL_HISTORY_MODE must be bounded or uniform')
+        self._bounded = mode == 'bounded'
+        self._recent = deque() if self._bounded else []
+        self._archive = []
+        self._archive_stride = 1
+        self._history_size = 0
         self._next_frame_id = 0
         self.anchor = None
 
     def capture(self, image, *, look_down=False):
-        frame = VisualFrame(self._next_frame_id, image, len(self._frames), look_down)
+        frame = VisualFrame(self._next_frame_id, image, self._history_size, look_down)
         self._next_frame_id += 1
         if not look_down:
-            self._frames.append(frame)
+            self._history_size += 1
+            self._recent.append(frame)
+            if self._bounded and len(self._recent) > self._RECENT_LIMIT:
+                self._archive_frame(self._recent.popleft())
         return frame
+
+    def _archive_frame(self, frame):
+        # Keep the last frame in each interval. Doubling its size reuses the
+        # existing representatives and eventually replaces each old frame.
+        if (frame.history_index + 1) % self._archive_stride == 0:
+            self._archive.append(frame)
+        if len(self._archive) > self._ARCHIVE_LIMIT:
+            self._archive_stride *= 2
+            self._archive = self._archive[1::2]
 
     def set_anchor(self, frame):
         if self.anchor is None:
@@ -37,16 +62,39 @@ class VisualHistory:
         if anchor is None or anchor.frame_id >= current.frame_id:
             start = 0
             history = []
+            if self._bounded:
+                num_history = min(num_history, 5)
         else:
             start = anchor.history_index + (not anchor.look_down)
             history = [anchor]
             num_history = min(num_history, 4)
 
         end = current.history_index
-        if start < end:
+        if self._bounded:
+            history.extend(self._sample_bounded(start, end, num_history))
+        elif start < end:
             indices = np.unique(np.linspace(start, end - 1, num_history, dtype=np.intp))
-            history.extend(self._frames[index] for index in indices)
+            history.extend(self._recent[index] for index in indices)
         return history
+
+    def _sample_bounded(self, start, end, num_history):
+        candidates = [frame for frame in (*self._archive, *self._recent) if start <= frame.history_index < end]
+        count = min(num_history, len(candidates))
+        targets = np.linspace(start, end - 1, count, dtype=np.intp)
+        indices = [frame.history_index for frame in candidates]
+        selected = []
+        first = 0
+        for offset, target in enumerate(targets):
+            # Choose the closest frame to each original uniform target while
+            # leaving enough later frames for the remaining targets.
+            last = len(candidates) - count + offset
+            right = bisect_left(indices, target, first, last + 1)
+            left = max(first, right - 1)
+            if right > last or target - indices[left] <= indices[right] - target:
+                right = left
+            selected.append(candidates[right])
+            first = right + 1
+        return selected
 
     def generation_kwargs(self, frames, frame_embedding_cache, anchor_prefix_cache):
         kwargs = {

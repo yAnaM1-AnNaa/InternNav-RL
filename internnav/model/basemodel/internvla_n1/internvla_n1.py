@@ -1,3 +1,4 @@
+import os
 from dataclasses import dataclass
 from typing import List, Optional, Tuple, Union
 
@@ -529,40 +530,68 @@ class InternVLAN1ForCausalLM(Qwen2_5_VLForConditionalGeneration, InternVLAN1Meta
         guidance_scale: float = 1.0,
         num_inference_steps: int = 10,
         num_sample_trajs: int = 32,
+        *,
+        trajectory_selector=None,
+        trajectory_pose=None,
+        generator=None,
+        fast_path=None,
+        cuda_graph=None,
     ):
-        if 'nextdit' in self.get_system1_type():
+        system1 = self.get_system1_type()
+        risk_tokens = None
+        if trajectory_selector is not None:
+            if 'nextdit' not in system1 or traj_latents.shape[0] != 1:
+                raise ValueError('Trajectory selection requires NextDiT and one robot per selector')
+            num_sample_trajs = trajectory_selector.samples or num_sample_trajs
+            num_inference_steps = trajectory_selector.steps or num_inference_steps
+            if trajectory_selector.head is not None:
+                if 'async' not in system1:
+                    raise ValueError('STEPP risk requires async NextDiT RGB patch tokens')
+                if (images_dp is None or images_dp.ndim != 5 or images_dp.shape[:2] != (1, 2)
+                        or images_dp.shape[2:] != (224, 224, 3)):
+                    return trajectory_selector.block('missing_or_invalid_risk_image')
+
+        if 'nextdit' in system1:
             scheduler = FlowMatchEulerDiscreteScheduler()
             device = traj_latents.device
             dtype = traj_latents.dtype
+            if cuda_graph is None:
+                cuda_graph = os.getenv('INTERNVL_S1_CUDA_GRAPH', '0') == '1'
 
             traj_latents = self.get_model().cond_projector(traj_latents)
-            if 'async' in self.get_system1_type():
+            if 'async' in system1:
                 with torch.no_grad():
+                    from .nextdit_graph import encode_rgb, replay_rgb
+
                     images_dp = images_dp.permute(0, 1, 4, 2, 3)
                     images_dp_norm = (images_dp - self._resnet_mean) / self._resnet_std
-                    self.get_model().rgb_model.to(dtype)
-                    images_dp_feat = (
-                        self.get_model()
-                        .rgb_model.get_intermediate_layers(images_dp_norm.flatten(0, 1).to(dtype))[0]
-                        .unflatten(dim=0, sizes=(1, -1))
-                    )
-                    memory_feat = self.get_model().memory_encoder(
-                        images_dp_feat.flatten(1, 2)
-                    )  # [bs*select_size,512,384]
-                    memory_feat = torch.cat([images_dp_feat.flatten(1, 2), memory_feat], dim=-1)
-                    memory_tokens = self.get_model().rgb_resampler(memory_feat)
+                    net = self.get_model()
+                    if next(net.rgb_model.parameters(), traj_latents).dtype != dtype:
+                        net.rgb_model.to(dtype)
+                    graph_rgb = cuda_graph and os.getenv('INTERNVL_S1_RGB_GRAPH') == '1'
+                    encoder = replay_rgb if graph_rgb else encode_rgb
+                    memory_tokens, current_tokens = encoder(net, images_dp_norm.flatten(0, 1).to(dtype))
+                    if trajectory_selector is not None and trajectory_selector.head is not None:
+                        risk_tokens = current_tokens
                 hidden_states = torch.cat([memory_tokens, traj_latents], dim=1)
             else:
                 hidden_states = traj_latents
-            hidden_states_null = torch.zeros_like(hidden_states, device=device, dtype=dtype)
-            hidden_states_input = torch.cat([hidden_states_null, hidden_states], 0)
+            if fast_path is None:
+                fast_path = os.getenv('INTERNVL_S1_FAST_PATH', '0') == '1'
+            # CFG at scale one is exactly the conditional vector field in real
+            # arithmetic. Retain the two-branch calculation for other scales and
+            # for paired finite-precision comparisons with the released model.
+            conditional_only = fast_path and guidance_scale == 1.0
+            hidden_states_input = hidden_states
+            if not conditional_only:
+                hidden_states_input = torch.cat([torch.zeros_like(hidden_states), hidden_states], 0)
             batch_size = traj_latents.shape[0]
             latent_size = predict_step_nums
             latent_channels = 3
 
             latents = randn_tensor(
                 shape=(batch_size * num_sample_trajs, latent_size, latent_channels),
-                generator=None,
+                generator=generator,
                 device=device,
                 dtype=dtype,
             )
@@ -572,17 +601,22 @@ class InternVLAN1ForCausalLM(Qwen2_5_VLForConditionalGeneration, InternVLAN1Meta
 
             hidden_states_input = hidden_states_input.repeat_interleave(num_sample_trajs, dim=0)
 
+            pos_ids = torch.arange(latents.shape[1], device=device).unsqueeze(0)
+            pos_embed = self.get_model().pos_encoding(pos_ids)
+            if cuda_graph:
+                from .nextdit_graph import replay_denoising
+                latents = replay_denoising(
+                    self.get_model(), latents, hidden_states_input, pos_embed, scheduler,
+                    None if conditional_only else guidance_scale,
+                )
+                if trajectory_selector is not None:
+                    return trajectory_selector.select(latents, risk_tokens, trajectory_pose)
+                return latents
+
             for t in scheduler.timesteps:
                 latent_features = self.get_model().action_encoder(latents)
-                pos_ids = (
-                    torch.arange(latent_features.shape[1])
-                    .reshape(1, -1)
-                    .repeat(batch_size, 1)
-                    .to(latent_features.device)
-                )
-                pos_embed = self.get_model().pos_encoding(pos_ids)
                 latent_features += pos_embed  # [num_sample_trajs, t, 384]
-                latent_model_input = latent_features.repeat(2, 1, 1)
+                latent_model_input = latent_features if conditional_only else latent_features.repeat(2, 1, 1)
                 if hasattr(scheduler, "scale_model_input"):
                     latent_model_input = scheduler.scale_model_input(latent_model_input, t)
 
@@ -598,15 +632,18 @@ class InternVLAN1ForCausalLM(Qwen2_5_VLForConditionalGeneration, InternVLAN1Meta
                 noise_pred = self.get_model().action_decoder(noise_pred)
 
                 # perform guidance
-                noise_pred_uncond, noise_pred = noise_pred.chunk(2)
-                noise_pred = noise_pred_uncond + guidance_scale * (noise_pred - noise_pred_uncond)
+                if not conditional_only:
+                    noise_pred_uncond, noise_pred = noise_pred.chunk(2)
+                    noise_pred = noise_pred_uncond + guidance_scale * (noise_pred - noise_pred_uncond)
 
                 # compute previous: x_t -> x_t-1
                 latents = scheduler.step(noise_pred, t, latents).prev_sample
+            if trajectory_selector is not None:
+                return trajectory_selector.select(latents, risk_tokens, trajectory_pose)
             return latents
 
-        elif 'navdp' in self.get_system1_type():
-            if 'async' in self.get_system1_type():
+        elif 'navdp' in system1:
+            if 'async' in system1:
                 all_trajs = self.model.navdp.predict_pointgoal_action_async(
                     traj_latents.to(self.get_model().device), images_dp, depths_dp
                 )

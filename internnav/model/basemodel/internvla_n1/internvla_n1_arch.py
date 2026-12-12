@@ -1,4 +1,6 @@
+import json
 from abc import ABC, abstractmethod
+from pathlib import Path
 
 import torch
 import torch.nn as nn
@@ -26,6 +28,18 @@ def build_traj_dit(config):
 
 
 def build_depthanythingv2(config):
+    # The full DualVLN checkpoint already includes the trained RGB backbone.
+    checkpoint = getattr(config, '_name_or_path', '') or ''
+    index = Path(checkpoint) / 'model.safetensors.index.json'
+    if checkpoint and index.is_file():
+        keys = json.loads(index.read_text(encoding='utf-8'))['weight_map']
+        if any(key.startswith('model.rgb_model.') for key in keys):
+            from internnav.model.encoder.depth_anything.depth_anything_v2.dinov2 import DINOv2
+            rgb = DINOv2(model_name='vits')
+            missing = [key for key in rgb.state_dict() if 'model.rgb_model.' + key not in keys]
+            if missing:
+                raise ValueError(f'Partial RGB backbone in checkpoint, missing {missing[:3]}')
+            return rgb
     from internnav.model.encoder.depth_anything.depth_anything_v2.dpt import (
         DepthAnythingV2,
     )
