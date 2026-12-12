@@ -80,6 +80,23 @@ def test_explicit_stop_and_same_start_control(tmp_path):
             check(dict(end, **update))
 
 
+def test_stopping_rules_use_only_measured_prefix_and_cannot_append_a_stop_after_timeout():
+    from scripts.eval.stop_prefix import compare, intervene, trigger
+    move = dict(action='move_forward', moved_m=.25)
+    left = dict(action='turn_left', moved_m=0.)
+    assert trigger([move]*8 + [left]*24, 'spin') is None
+    assert trigger([move]*8 + [left]*24 + [{}], 'spin') == 32
+    assert trigger([move]*7 + [left]*24 + [left], 'spin') is None
+    assert trigger([move]*8 + [left]*23 + [dict(move, moved_m=0.), left, left], 'spin') is None
+    timeout = dict(record(sample(), 20, budget=20), arm='direct')
+    assert not intervene(timeout, 'travel5')['intervened']
+    past = dict(record(sample(), 25, budget=25), arm='direct')
+    result = intervene(past, 'travel5')
+    assert result['stats']['success'] and result['stats']['moves'] == 20
+    assert result['events'][-1]['action'] == 'done' and not past['stats']['success']
+    assert 'elapsed_s' not in compare({past['uid']: past})['arms']['travel5']['macro']
+
+
 def test_macro_and_matching_bootstrap():
     a, b = {}, {}
     for i, scene in enumerate(['a', 'b', 'b', 'b']):
