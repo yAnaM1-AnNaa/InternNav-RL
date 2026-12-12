@@ -250,6 +250,16 @@ class AgentTests(unittest.TestCase):
         self.assertIsNotNone(second.metrics['s1_ms'])
         json.dumps(second.metrics, allow_nan=False)
 
+    def test_handoff_uses_the_published_plan_tick_across_repeated_polls(self):
+        agent = make_agent()
+        agent._trajectory_selector = SimpleNamespace(needs_plan_source=True, stats={})
+        for tick in (0, 0, 2):
+            if tick or not agent.step_s1.called:
+                agent._planner.publish(0, plan(tick), timing=PlanTiming(tick, time.monotonic(), 3.))
+            result = agent.step(*inputs())
+            self.assertEqual(result.metrics['s2_plan_id'], tick)
+            self.assertEqual(agent.step_s1.call_args.kwargs['plan_source'], tick)
+
     def test_expired_latent_holds_position_without_running_s1(self):
         agent = make_agent()
         agent._planner = LatestLatentPlanner(max_age_ticks=1)

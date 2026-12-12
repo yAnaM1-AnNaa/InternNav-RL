@@ -656,6 +656,7 @@ class InternVLAN1ForCausalLM(Qwen2_5_VLForConditionalGeneration, InternVLAN1Meta
         *,
         trajectory_selector=None,
         trajectory_pose=None,
+        trajectory_source=None,
         generator=None,
         trajectory_noise=None,
         fast_path=None,
@@ -664,6 +665,7 @@ class InternVLAN1ForCausalLM(Qwen2_5_VLForConditionalGeneration, InternVLAN1Meta
         system1 = self.get_system1_type()
         risk_tokens = None
         if trajectory_selector is not None:
+            plan_info = {} if trajectory_source is None else dict(plan_source=trajectory_source)
             if 'nextdit' not in system1 or traj_latents.shape[0] != 1:
                 raise ValueError('Trajectory selection requires NextDiT and one robot per selector')
             num_sample_trajs = trajectory_selector.samples or num_sample_trajs
@@ -737,7 +739,7 @@ class InternVLAN1ForCausalLM(Qwen2_5_VLForConditionalGeneration, InternVLAN1Meta
                     None if conditional_only else guidance_scale,
                 )
                 if trajectory_selector is not None:
-                    return trajectory_selector.select(latents, risk_tokens, trajectory_pose)
+                    return trajectory_selector.select(latents, risk_tokens, trajectory_pose, **plan_info)
                 return latents
 
             for t in scheduler.timesteps:
@@ -766,7 +768,7 @@ class InternVLAN1ForCausalLM(Qwen2_5_VLForConditionalGeneration, InternVLAN1Meta
                 # compute previous: x_t -> x_t-1
                 latents = scheduler.step(noise_pred, t, latents).prev_sample
             if trajectory_selector is not None:
-                return trajectory_selector.select(latents, risk_tokens, trajectory_pose)
+                return trajectory_selector.select(latents, risk_tokens, trajectory_pose, **plan_info)
             return latents
 
         elif 'navdp' in system1:

@@ -240,9 +240,11 @@ class InternVLAN1Net(PreTrainedModel):
                         self._visual_history.set_anchor(frame)
         return output
 
-    def s1_step_latent(self, rgb, depth, latent, *, pose=None):
+    def s1_step_latent(self, rgb, depth, latent, *, pose=None, plan_source=None):
         selector = self._trajectory_selector
         selection_kwargs = {} if selector is None else {'trajectory_selector': selector, 'trajectory_pose': pose}
+        if plan_source is not None:
+            selection_kwargs['trajectory_source'] = plan_source
         if getattr(self, 's1_noise', None) is not None and self.s1_noise.mode != 'independent':
             selection_kwargs['trajectory_noise'] = self.s1_noise
         if getattr(self, 's1_steps', 10) != 10:

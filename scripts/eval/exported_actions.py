@@ -27,6 +27,14 @@ RESTORATION = {
     'recenter': dict(VARIANTS['block'], cross_track_restore=0.),
     'half': dict(VARIANTS['block'], cross_track_restore=.5),
 }
+HANDOFF = {
+    'center': VARIANTS['center'],
+    'recenter': RESTORATION['recenter'],
+    'handoff': dict(RESTORATION['recenter'], reuse_gain=0.),
+    'weak': dict(RESTORATION['recenter'], max_blend=.13),
+    'mixed': dict(RESTORATION['recenter'], reuse_gain=.5),
+    'uniform': dict(RESTORATION['recenter'], max_blend=.455),
+}
 
 
 def _strata(previous, pose, sources, index):
@@ -61,7 +69,8 @@ def assess(recording, variants=VARIANTS, *, stratify=False):
         previous_index, previous_pose = i, pose
         totals['frames'] += 1
         deltas = torch.tensor(proposals, device='cpu', dtype=torch.float32)
-        chosen = [control.select(deltas, None, pose) for control in controls]
+        source = recording.plan_sources[j] if recording.plan_sources is not None else None
+        chosen = [control.select(deltas, None, pose, plan_source=source) for control in controls]
         paths, actions = [], []
         for name, tensor in zip(variants, chosen):
             if tensor is None:
@@ -135,10 +144,13 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--recordings', type=Path, nargs='+', required=True)
     parser.add_argument('--output', type=Path, required=True)
-    parser.add_argument('--restoration', action='store_true', help='Compare offsets and stratify by motion and plan age')
+    experiment = parser.add_mutually_exclusive_group()
+    experiment.add_argument('--restoration', action='store_true', help='Compare residual lateral offsets')
+    experiment.add_argument('--handoff', action='store_true', help='Compare conditional and uniform gains')
     args = parser.parse_args()
+    variants = HANDOFF if args.handoff else RESTORATION if args.restoration else VARIANTS
     for i, path in enumerate(args.recordings):
-        report = evaluate(path, RESTORATION, stratify=True) if args.restoration else evaluate(path)
+        report = evaluate(path, variants, stratify=args.handoff or args.restoration)
         write_record(args.output / f'{i}.json', report)
         print(path, report['counts'], report['rejected'], flush=True)
         for name, row in report['summary'].items():

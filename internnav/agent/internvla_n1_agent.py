@@ -222,6 +222,9 @@ class InternVLAN1Agent(Agent):
             rgbs, depths = rgb, None if 'nextdit' in system1_type else depth * 10000.0
 
         pose_kwargs = {} if pose is None else {'pose': pose}
+        selector = getattr(self.policy, '_trajectory_selector', None)
+        if getattr(selector, 'needs_plan_source', False):
+            pose_kwargs['plan_source'] = timing.source_tick if timing else None
         self.s1_output = self.policy.s1_step_latent(rgbs, depths, plan.output_latent, **pose_kwargs)
         s1_ms = (time.monotonic() - started) * 1000
         selection = getattr(self.s1_output, 'trajectory_metrics', None) or {}
@@ -235,7 +238,6 @@ class InternVLAN1Agent(Agent):
         stale = self._planner.stale_reason(timing, self.episode_step)
         if stale:
             self._last_s2_step = -self.sys2_max_forward_step
-            selector = getattr(self.policy, '_trajectory_selector', None)
             if selector is not None:
                 selector.reset()
             return self._finish_tick([-1], 'stale_plan', reason=stale, **tick_metrics)

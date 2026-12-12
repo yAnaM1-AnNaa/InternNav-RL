@@ -279,6 +279,8 @@ class InternVLAN1AsyncAgent:
         started = time.monotonic()
         rgbs, depths = self._s1_inputs.prepare(plan, rgb, depth, nextdit='nextdit' in system1_type)
         pose_kwargs = {} if selector is None else {'pose': pose}
+        if getattr(selector, 'needs_plan_source', False):
+            pose_kwargs['plan_source'] = timing.source_tick if timing else None
         with torch.no_grad():
             trajectories = self.step_s1(plan.output_latent, rgbs, depths, **pose_kwargs)
             trajectory = None if trajectories is None else traj_to_actions(trajectories, use_discrate_action=False)
@@ -410,9 +412,11 @@ class InternVLAN1AsyncAgent:
                     self._visual_history.set_anchor(frame)
         return None, trajectory_latents, pixel_goal
 
-    def step_s1(self, latent, rgb, depth, *, pose=None):
+    def step_s1(self, latent, rgb, depth, *, pose=None, plan_source=None):
         selector = self._trajectory_selector
         selection_kwargs = {} if selector is None else {'trajectory_selector': selector, 'trajectory_pose': pose}
+        if plan_source is not None:
+            selection_kwargs['trajectory_source'] = plan_source
         generator = getattr(self, '_s1_generator', None)
         if generator is not None:
             selection_kwargs['generator'] = generator

@@ -275,10 +275,15 @@ class TrajectorySelector:
         self.max_step_m = 0.5
         self.reset()
 
+    @property
+    def needs_plan_source(self):
+        return self.adaptive is not None and self.adaptive.reuse_gain != 1.
+
     def reset(self):
         if self.static_memory is not None:
             self.static_memory.reset()
         self.previous_pose = None
+        self.previous_source = None
         self.previous = None
         self._current_grid = None
         self.stats = {}
@@ -287,6 +292,7 @@ class TrajectorySelector:
         if self.static_memory is not None and reason != 'no_risk_admissible_candidate':
             self.static_memory.reset()
         self.previous_pose = None
+        self.previous_source = None
         self.previous = None
         self._current_grid = None
         self.stats = {"blocked": True, "reason": reason, **details}
@@ -332,7 +338,7 @@ class TrajectorySelector:
         unknown = 1.0 - measured_count / (active.sum(axis=1) * len(risk.offsets))
         return peak, mean, unknown
 
-    def choose(self, paths, pose=None, grid=None):
+    def choose(self, paths, pose=None, grid=None, *, plan_source=None):
         paths = np.asarray(paths, dtype=np.float64)
         if paths.ndim != 3 or paths.shape[-1] != 2 or paths.shape[1] < 2:
             raise ValueError("Expected [candidate, waypoint, 2] paths anchored at the origin")
@@ -372,13 +378,14 @@ class TrajectorySelector:
         details["admissible"] = len(proposals)
 
         if self.adaptive is not None:
-            from .adaptive_prefix import blend_prefix
+            from .adaptive_prefix import _gain_for_source, blend_prefix
 
             # Risk gating applies both to individual paths and to the proposed
             # average. Two clear paths may pass on opposite sides of an obstacle.
             center = proposals.mean(axis=0)
+            gain = _gain_for_source(self.adaptive, plan_source, self.previous_source)
             fused = blend_prefix(center, proposals, pose, self.previous, self.previous_pose, self.adaptive,
-                                 min_length_m=self.min_length_m, max_step_m=self.max_step_m)
+                                 min_length_m=self.min_length_m, max_step_m=self.max_step_m, source_gain=gain)
             lengths = np.linalg.norm(np.diff(fused, axis=0), axis=1)
             safe = lengths.max() <= self.max_step_m and lengths.sum() >= self.min_length_m
             p = m = u = None
@@ -392,6 +399,9 @@ class TrajectorySelector:
                     fused, truncated = _cap_at_distance(fused, self.risk.horizon_m)
                 self.previous = fused @ _rotation(pose[2]).T + pose[:2]
                 self.previous_pose = pose.copy()
+                if self.needs_plan_source:
+                    details.update(plan_source=int(plan_source), source_gain=gain)
+                self.previous_source = plan_source
                 self._current_grid = grid if self.risk is not None else None
                 self.stats = dict(blocked=False, reason=None, selected=None, adaptive_prefix=True,
                                   blended=not np.array_equal(center, fused), truncated=truncated,
@@ -498,7 +508,7 @@ class TrajectorySelector:
             return self.head(head_input).reshape(_PATCH_GRID).cpu().numpy()
 
     @torch.no_grad()
-    def select(self, deltas, tokens, pose):
+    def select(self, deltas, tokens, pose, *, plan_source=None):
         if deltas.ndim != 3 or deltas.shape[-1] != 3:
             raise ValueError("Expected DiT proposals of shape [sample, step, 3]")
         grid = self.predict_grid(tokens)
@@ -508,7 +518,7 @@ class TrajectorySelector:
         # Training stores four times each XY increment and the relative tangent-angle increment.
         paths = np.pad((proposals[..., :2].astype(np.float64) / _XY_SCALE).cumsum(axis=1), ((0, 0), (1, 0), (0, 0)))
         paths[~np.isfinite(proposals).all(axis=(1, 2))] = np.nan
-        chosen = self.choose(paths, pose, grid)
+        chosen = self.choose(paths, pose, grid, plan_source=plan_source)
         if chosen is None:
             return None
         if self.stats["selected"] is None or self.stats["blended"] or self.stats["truncated"]:

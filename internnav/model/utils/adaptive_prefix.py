@@ -25,6 +25,7 @@ class AdaptivePrefixConfig:
     bearing_mode: str = 'scale'
     preserve_initial_turn: bool = False
     preserve_actions: int = 0
+    reuse_gain: float = 1.0
 
     def __post_init__(self):
         for field in fields(self):
@@ -46,7 +47,7 @@ class AdaptivePrefixConfig:
                 continue
             if type(value) not in (float, int) or not np.isfinite(value):
                 raise ValueError(f"{name} must be finite")
-            if name in ("max_blend", "cross_track_restore"):
+            if name in ("max_blend", "cross_track_restore", "reuse_gain"):
                 if not 0 <= value <= 1:
                     raise ValueError(f"{name} must be between 0 and 1")
             elif name == "bearing_limit_deg":
@@ -224,14 +225,24 @@ def _keep_block(mean, distance, blend, config):
     return accepted
 
 
-def blend_prefix(mean, candidates, pose, previous_world, previous_pose, config, *, min_length_m, max_step_m):
+def _gain_for_source(config, source, previous):
+    """Use the full gain on a confirmed change of S2 plan, never on missing metadata."""
+    if config.reuse_gain == 1.:
+        return 1.
+    if not isinstance(source, (int, np.integer)) or isinstance(source, bool) or source < 0:
+        raise ValueError('reuse_gain requires a nonnegative integer S2 plan source')
+    return config.reuse_gain if previous is None or source == previous else 1.
+
+
+def blend_prefix(mean, candidates, pose, previous_world, previous_pose, config, *, min_length_m, max_step_m,
+                 source_gain=1.):
     """Return an ego-frame mean path with a causal prefix correction.
 
     Paths contain forward/left metre coordinates and start at the origin. Poses
     contain world x/y in metres and yaw in radians. The caller supplies history
     from the immediately preceding observation, or resets it after a gap.
     """
-    if previous_world is None or previous_pose is None or not config.max_blend:
+    if previous_world is None or previous_pose is None or not config.max_blend or not source_gain:
         return mean
     prior = _prior_in_ego(previous_world, pose, config.max_cross_track_m)
     if prior is None:
@@ -269,7 +280,7 @@ def blend_prefix(mean, candidates, pose, previous_world, previous_pose, config, 
     track_support = 1.0 - (np.linalg.norm(origin) / config.max_cross_track_m) ** 2
     fade = np.clip((1.0 - distance / horizon) / 0.75, 0.0, 1.0)
     taper = fade**2 * (3.0 - 2.0 * fade)
-    gain = config.max_blend * motion_support * max(0.0, track_support) * prior_support * taper
+    gain = config.max_blend * source_gain * motion_support * max(0.0, track_support) * prior_support * taper
     correction = gain[:, None] * (reference[len(stations):] - mean)
     blend = mean + correction
     if config.bearing_mode == 'rotate':
@@ -298,8 +309,9 @@ class AdaptivePrefix:
     def reset(self):
         self.previous_world = None
         self.previous_pose = None
+        self.previous_source = None
 
-    def choose(self, candidates, pose, *, mean=None):
+    def choose(self, candidates, pose, *, mean=None, plan_source=None):
         """Accept metre-valued candidates and optionally their precomputed mean."""
         candidates = np.asarray(candidates, dtype=np.float64)
         if candidates.ndim != 3 or candidates.shape[0] < 1 or candidates.shape[1] < 2 or candidates.shape[2] != 2:
@@ -319,12 +331,14 @@ class AdaptivePrefix:
             self.reset()
             return None
 
+        gain = _gain_for_source(self.config, plan_source, self.previous_source)
         chosen = blend_prefix(mean, candidates, pose, self.previous_world, self.previous_pose, self.config,
-                              min_length_m=self.min_length_m, max_step_m=self.max_step_m)
+                              min_length_m=self.min_length_m, max_step_m=self.max_step_m, source_gain=gain)
         length = _arc(chosen)[-1]
         if np.isfinite(length) and length >= self.min_length_m:
             self.previous_world = chosen @ _rotation(pose[2]).T + pose[:2]
             self.previous_pose = pose.copy()
+            self.previous_source = plan_source
         else:
             self.reset()
         return chosen

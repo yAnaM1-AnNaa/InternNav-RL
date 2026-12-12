@@ -101,6 +101,36 @@ def test_advancing_and_rotating_reprojects_the_same_world_path():
     np.testing.assert_allclose(adaptive.choose(second[None], second_pose), second, atol=1e-12)
 
 
+def test_plan_handoff_uses_source_ids_and_keeps_last_emitted_center():
+    from scripts.eval.exported_actions import HANDOFF
+    pose = np.zeros(3)
+    selector = TrajectorySelector.from_settings(dict(adaptive_prefix=HANDOFF['handoff']), 'cpu')
+    prefix = AdaptivePrefix(AdaptivePrefixConfig(**HANDOFF['handoff']))
+    assert selector.needs_plan_source
+    for index, (source, angle) in enumerate(((0, .08), (0, 0.), (2, -.05), (2, 0.))):
+        path = _path(angle)
+        chosen = selector.choose(path[None], pose, plan_source=np.int64(source))
+        other = prefix.choose(path[None], pose, plan_source=source)
+        np.testing.assert_allclose(chosen, other, atol=1e-12)
+        assert selector.stats['source_gain'] == int(index == 2)
+        if index == 2:
+            assert not np.array_equal(chosen, path)
+            assert np.all(chosen[:, 1] <= 0.)
+        else:
+            np.testing.assert_array_equal(chosen, path)
+    selector.block('rejected')
+    assert selector.previous_source is None
+    np.testing.assert_array_equal(selector.choose(path[None], pose, plan_source=3), path)
+    selector.reset()
+    assert selector.previous_source is None
+    for invalid in (None, -1, .5, True):
+        with pytest.raises(ValueError, match='plan source'):
+            selector.choose(path[None], pose, plan_source=invalid)
+    for invalid in (True, -.01, 1.1, float('nan')):
+        with pytest.raises(ValueError):
+            AdaptivePrefixConfig(reuse_gain=invalid)
+
+
 def test_motion_and_turn_reduce_gain_and_tail_stays_at_current_mean():
     mean_path = _path(0.2)
     pose = np.zeros(3)

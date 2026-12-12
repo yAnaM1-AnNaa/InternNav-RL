@@ -71,6 +71,7 @@ class Navigation:
         deltas = agent.model.generate_traj(
             plan.latent, inputs, generator=self.generator, trajectory_noise=agent.s1_noise,
             trajectory_selector=agent._trajectory_selector, trajectory_pose=pose,
+            trajectory_source=plan.source,
             num_inference_steps=agent.s1_steps, num_sample_trajs=32,
         )
         if deltas is None or not torch.isfinite(deltas).all().item():
