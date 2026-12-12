@@ -29,7 +29,7 @@ def attempts(rows):
     return rows
 
 
-def infer(model, processor, instruction, image, history, *, adapter=None, outline_adapter=None):
+def infer(model, processor, instruction, image, history, *, adapter=None, outline_adapter=None, boundaries=None):
     from internnav.model.utils.goal_lora import GoalLoRA
     from internnav.model.utils.goal_planner import decision, encode_goal, generate_decision
     from internnav.model.utils.route_outline import OutlineLoRA, decode_outlines, encode_outline, parse_outline
@@ -39,6 +39,8 @@ def infer(model, processor, instruction, image, history, *, adapter=None, outlin
     history = attempts(history)
     if outline_adapter and history:
         raise ValueError('An outline requires the starting view of a new task')
+    if boundaries is not None and not outline_adapter:
+        raise ValueError('Source projections require an outline checkpoint')
     result = {}
     if adapter:
         batch = encode_goal(processor, instruction, history, image, model.device)
@@ -48,7 +50,14 @@ def infer(model, processor, instruction, image, history, *, adapter=None, outlin
         batch = encode_outline(processor, instruction, image, model.device)
         with GoalLoRA.activate(OutlineLoRA.load(model, outline_adapter)):
             text, = decode_outlines(model, processor, batch)
+        try:
             result['outline'] = parse_outline(text)
+        except ValueError:
+            if boundaries is None:
+                raise
+            result['outline_error'] = True
+        if boundaries is not None:
+            result['source'] = boundaries(instruction, result.get('outline'))
     return result
 
 
@@ -59,12 +68,18 @@ def main():
     parser.add_argument('--image', type=Path, required=True)
     parser.add_argument('--adapter', type=Path, help='Next-subtask adapter (full.pt or a short-goal checkpoint)')
     parser.add_argument('--outline-adapter', type=Path, help='One-shot outline adapter (outline.pt)')
+    parser.add_argument('--boundary-model', type=Path, help='Return original source spans using the outline votes')
+    parser.add_argument('--attach-end', action='store_true', help='Keep a terminal verb with its argument')
     parser.add_argument('--history', type=Path, help='JSON list of previous step/outcome pairs')
     args = parser.parse_args()
     if not (args.adapter or args.outline_adapter):
         parser.error('Pass --adapter or --outline-adapter')
     if args.outline_adapter and args.history:
         parser.error('Use --history only with a next-subtask adapter')
+    if args.boundary_model and not args.outline_adapter:
+        parser.error('Use --boundary-model with --outline-adapter')
+    if args.attach_end and not args.boundary_model:
+        parser.error('Use --attach-end with --boundary-model')
     if not args.instruction.strip() or len(args.instruction) > 1000 or '<|' in args.instruction:
         parser.error('Use a nonempty navigation instruction without special tokens')
     with redirect_stdout(sys.stderr):
@@ -74,8 +89,14 @@ def main():
             image = source.convert('RGB')
         model, processor = load_goal_model(args.model, backend=args.backend, device=args.device,
                                            attn_implementation=args.attn_implementation)
-        result = infer(model, processor, args.instruction, image, history,
-                       adapter=args.adapter, outline_adapter=args.outline_adapter)
+        boundaries = None
+        if args.boundary_model:
+            from functools import partial
+
+            from internnav.model.utils.instruction_spans import BoundaryModel
+            boundaries = partial(BoundaryModel.load(args.boundary_model), attach_end=args.attach_end)
+        result = infer(model, processor, args.instruction, image, history, adapter=args.adapter,
+                       outline_adapter=args.outline_adapter, boundaries=boundaries)
     print(json.dumps(result, ensure_ascii=False))
 
 

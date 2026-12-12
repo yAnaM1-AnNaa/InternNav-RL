@@ -95,6 +95,8 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--epochs', type=int, default=1)
     parser.add_argument('--outline', action='store_true', help='Learn the ordered subtask list from the start view')
+    parser.add_argument('--source-spans', action='store_true',
+                        help='Supervise an outline with segments copied from the complete instruction')
     parser.add_argument('--contrastive-routes', type=Path, help='IROS train poses for paired completion ranking')
     parser.add_argument('--splits', type=Path, default=Path(__file__).parents[1] / 'eval/configs/iros_scene_split.json')
     parser.add_argument('--min-displacement-m', type=float, default=2.)
@@ -104,6 +106,8 @@ def main():
     parser.add_argument('--seed', type=int, default=0)
     parser.add_argument('--log-every', type=int, default=25, help='Log running loss every N updates (0 disables)')
     args = parser.parse_args()
+    if args.source_spans and not args.outline:
+        parser.error('--source-spans requires --outline')
     if args.epochs < 1 or args.rank < 1 or not 0 < args.lr < float('inf') or args.log_every < 0:
         parser.error('Expected positive epochs, rank and learning rate, and a nonnegative log interval')
 
@@ -114,11 +118,14 @@ def main():
     adapter_class = GoalLoRA
     loader, prepare = examples, prepare_example
     if args.outline:
+        from functools import partial
+
         if args.contrastive_routes:
             parser.error('A fixed outline cannot supervise online completion')
         from internnav.model.utils.route_outline import OutlineLoRA
         from scripts.train.outline_examples import outline_examples, prepare_outline
-        adapter_class, loader, prepare = OutlineLoRA, outline_examples, prepare_outline
+        adapter_class = OutlineLoRA
+        loader, prepare = partial(outline_examples, source_spans=args.source_spans), prepare_outline
     data = list(loader(args.episodes))
     if not data:
         raise ValueError('No training samples')

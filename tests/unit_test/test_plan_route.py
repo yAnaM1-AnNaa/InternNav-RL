@@ -38,3 +38,6 @@ def test_predict_both_without_executing_a_motion(monkeypatch):
     monkeypatch.setattr(route_outline, 'decode_outlines', lambda *args: ['["Exit.",'])
     with pytest.raises(ValueError):
         infer(SimpleNamespace(device='cpu'), None, 'Exit.', None, [], outline_adapter='outline.pt')
+    result = infer(SimpleNamespace(device='cpu'), None, 'Exit.', None, [], outline_adapter='outline.pt',
+                   boundaries=lambda goal, answer: [goal, answer])
+    assert result == dict(outline_error=True, source=['Exit.', None])

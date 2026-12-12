@@ -1,67 +1,15 @@
 """Project action boundaries onto instruction words and compare with a supervised text control."""
 import argparse
 import json
-import re
 from collections import Counter, defaultdict
 from pathlib import Path
 
+from internnav.model.utils.instruction_spans import BoundaryModel, features, project
 from internnav.model.utils.route_outline import parse_outline
-from scripts.eval.goal_diagnostics import WORD, macro, paired_bootstrap
+from scripts.eval.goal_diagnostics import macro, paired_bootstrap
 from scripts.eval.interactive_policy import split_sentences
 from scripts.eval.route_fidelity import collect_actions
 from scripts.eval.run_interactive import write_record
-
-JOINERS = {'and', 'then', 'again'}
-
-
-def words(text):
-    return [s for s in WORD.findall(text.casefold()) if s not in JOINERS]
-
-
-def stem(word):
-    # Cheap equivalence for common changes introduced in the aligned labels.
-    if len(word) > 4 and word.endswith('ies'):
-        return word[:-3] + 'y'
-    if len(word) > 4 and word.endswith('ing'):
-        return word[:-3]
-    if len(word) > 3 and word.endswith('s') and not word.endswith('ss'):
-        return word[:-1]
-    return word
-
-
-def project(text, steps):
-    """Monotone edit alignment, then take the first matched content token in each later step.
-
-    A missing projection remains a separate unmatched boundary. It cannot disappear from
-    either denominator, or match a similarly unprojectable position in another list.
-    """
-    source = words(text)
-    seq = [(s, i) for i, step in enumerate(steps) for s in words(step)]
-    n = len(source)
-    dp = [list(range(0, (n+1)*4, 4))]
-    src = [stem(s) for s in source]
-    for i, (s, _) in enumerate(seq, 1):
-        prev = dp[-1]
-        new = [i*4]
-        w = stem(s)
-        for j, a in enumerate(src, 1):
-            cost = 0 if s == source[j-1] else 1 if w == a else 6
-            new.append(min(prev[j-1]+cost, prev[j]+4, new[j-1]+4))
-        dp.append(new)
-    i, j = len(seq), n
-    first = [None]*len(steps)
-    while i and j:
-        token, part = seq[i-1]
-        cost = 0 if token == source[j-1] else 1 if stem(token) == src[j-1] else 6
-        if dp[i][j] == dp[i-1][j-1] + cost:
-            if cost < 4:
-                first[part] = j-1
-            i, j = i-1, j-1
-        elif dp[i][j] == dp[i][j-1] + 4:
-            j -= 1
-        else:
-            i -= 1
-    return [k if k and k > 0 else None for k in first[1:]]
 
 
 def measures(expected, predicted, *, valid=True):
@@ -73,23 +21,6 @@ def measures(expected, predicted, *, valid=True):
                 multi_f1=float(valid)*2*matched/size if expected else None,
                 correct_count=float(valid and len(expected) == len(predicted)),
                 signed_count_error=float(len(predicted) - len(expected)), valid=float(valid))
-
-
-def features(text):
-    tokens = [m for m in WORD.finditer(text) if m[0].casefold() not in JOINERS]
-    lower = [t[0].casefold() for t in tokens]
-    for j in range(1, len(tokens)):
-        fragment = text[tokens[j-1].end():tokens[j].start()].casefold()
-        gap = ' '.join(re.findall(r'[.,;!?]|\w+', fragment))
-        token = lower[j]
-        out = {f'word{offset}': lower[j+offset] if 0 <= j+offset < len(tokens) else '#'
-               for offset in range(-2, 3)}
-        out.update(previous_pair=lower[j-1]+'|'+token, start_pair=token+'|'+out['word1'],
-                   gap=gap, gap_word=gap+'|'+token, capital=tokens[j][0][0].isupper(),
-                   punct=bool(re.search('[.!?]', fragment)), position=j/len(tokens),
-                   before_verb=token in ('go', 'walk', 'turn', 'enter', 'exit', 'take', 'pass', 'continue',
-                                         'move', 'make', 'head', 'cross', 'follow', 'leave', 'stop', 'wait'))
-        yield out
 
 
 def load(path):
@@ -112,7 +43,7 @@ def load(path):
     return data
 
 
-def fit(training, dev):
+def fit(training, dev, *, export=None):
     import numpy as np
     from sklearn.feature_extraction import DictVectorizer
     from sklearn.linear_model import LogisticRegression
@@ -146,6 +77,16 @@ def fit(training, dev):
     _, threshold = max(grid, key=lambda x: (x[0], -abs(x[1]-.5)))
     settings = dict(threshold=threshold, dev_f1_by_threshold={str(t): v for v, t in grid},
                     train_rows=len(training), dev_rows=len(dev), candidates=len(x), positives=sum(y))
+    if export is not None:
+        weights = {key: float(value) for key, value in zip(vocab.get_feature_names_out(), model.coef_[0])}
+        params = dict(format=BoundaryModel.FORMAT, threshold=threshold,
+                      intercept=float(model.intercept_[0]), weights=weights)
+        portable = BoundaryModel(params)
+        for row in training + dev:
+            text = row['goal']
+            if portable(text)['cuts'] != cuts(scores(text), threshold):
+                raise ValueError('Export changed classifier predictions')
+        write_record(export, params)
     return lambda text: cuts(scores(text), threshold), settings
 
 
@@ -221,13 +162,14 @@ if __name__ == '__main__':
     parser.add_argument('--test', nargs='+', required=True, type=Path)
     parser.add_argument('--stepwise', nargs='+', type=Path)
     parser.add_argument('--outline', nargs='+', type=Path)
+    parser.add_argument('--export', type=Path, help='Optional inference weights in portable JSON format')
     parser.add_argument('--output', required=True, type=Path)
     args = parser.parse_args()
     if any(paths and len(paths) != len(args.test) for paths in (args.stepwise, args.outline)):
         parser.error('Supply one predictions file per test split')
     train, dev, *tests = map(load, (args.train, args.dev, *args.test))
     check_splits(train, dev, *tests)
-    classifier, report = fit(train, dev)
+    classifier, report = fit(train, dev, export=args.export)
     print('dev threshold', report['threshold'], 'max route F1', max(report['dev_f1_by_threshold'].values()))
     report['test'] = []
     for i, rows in enumerate(tests):
