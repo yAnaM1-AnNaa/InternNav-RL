@@ -23,11 +23,16 @@ class AdaptivePrefixConfig:
     cross_track_restore: float = 0.25
     bearing_limit_deg: float | None = None
     bearing_mode: str = 'scale'
+    preserve_initial_turn: bool = False
 
     def __post_init__(self):
         for field in fields(self):
             name = field.name
             value = getattr(self, name)
+            if name == 'preserve_initial_turn':
+                if type(value) is not bool:
+                    raise ValueError('preserve_initial_turn must be boolean')
+                continue
             if name == 'bearing_mode':
                 if value not in ('scale', 'rotate') or (value == 'rotate' and self.bearing_limit_deg is None):
                     raise ValueError('bearing_mode must be scale or rotate (with a bearing limit)')
@@ -138,6 +143,42 @@ def _rotate_prefix(mean, distance, blend, horizon, limit):
     return result if change is not None and change <= limit + 1e-8 else mean
 
 
+def initial_turn_ticks(path):
+    """Count the 15-degree rotations at the first lookahead in traj_to_actions."""
+    if path is None or np.linalg.norm(path[-1]-path[0]) <= .2:
+        return None
+    offset = path[min(4, len(path)-1)] - path[0]
+    if np.linalg.norm(offset) < 1e-6:
+        return None
+    yaw = (np.arctan2(offset[1], offset[0])+np.pi) % (2*np.pi) - np.pi
+    return int(round(yaw/np.deg2rad(15)))
+
+
+def _keep_initial_turn(mean, distance, blend, limit):
+    """Keep only a correction that preserves the quantized turn and any bearing cap."""
+    target = initial_turn_ticks(mean)
+    if target is None:
+        return mean
+    if initial_turn_ticks(blend) == target:
+        return blend
+    low, high = 0., 1.
+    accepted = mean
+    bearing = _station_bearing(mean, distance) if limit is not None else None
+    for _ in range(_BEARING_ATTEMPTS):
+        gain = (low + high)/2
+        trial = mean + gain*(blend-mean)
+        if initial_turn_ticks(trial) != target:
+            high = gain
+            continue
+        if limit is not None:
+            change = _bearing_difference(trial, bearing) if bearing is not None else None
+            if change is None or change > limit + 1e-8:
+                high = gain
+                continue
+        low, accepted = gain, trial
+    return accepted
+
+
 def blend_prefix(mean, candidates, pose, previous_world, previous_pose, config, *, min_length_m, max_step_m):
     """Return an ego-frame mean path with a causal prefix correction.
 
@@ -190,6 +231,8 @@ def blend_prefix(mean, candidates, pose, previous_world, previous_pose, config, 
         blend = _rotate_prefix(mean, distance, blend, horizon, config.bearing_limit_deg)
     elif config.bearing_limit_deg is not None:
         blend = _limit_bearing(mean, distance, correction, blend, config.bearing_limit_deg)
+    if config.preserve_initial_turn:
+        blend = _keep_initial_turn(mean, distance, blend, config.bearing_limit_deg)
     steps = np.linalg.norm(np.diff(blend, axis=0), axis=1)
     if steps.max() <= max_step_m and steps.sum() >= min_length_m:
         return blend
