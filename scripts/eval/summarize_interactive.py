@@ -159,6 +159,9 @@ def summarize(arms, *, expected_scenes=None, seed=42, draws=10000, min_start_m=0
         raise ValueError('No task at the requested initial distance')
     scenes = sorted({baseline[k]['task']['scene'] for k in ids})
     columns = list(metrics(baseline[ids[0]]))
+    if any(r.get('timing_available') is False for arm in arms.values() for r in arm.values()):
+        # Reused action prefixes did not consume the recorded wall time a second time.
+        columns.remove('elapsed_s')
     if references is not None:
         columns.extend(('ndtw', 'sdtw'))
     scene_ids = np.array([baseline[k]['task']['scene'] for k in ids])
@@ -189,6 +192,18 @@ def summarize(arms, *, expected_scenes=None, seed=42, draws=10000, min_start_m=0
                                     statuses=counts, pairs=pair_counts(rows),
                                     micro=named(table.mean(axis=0)), macro=named(grouped.mean(axis=0)),
                                     by_scene={sc: named(row) for sc, row in zip(scenes, grouped)})
+        if 'recovery' in rows[0]['config']:
+            triggered = [r for r in rows if r['intervened']]
+            events = [e['info'] for r in triggered for e in r['events']]
+            details = [item['recovery'] for item in events if 'recovery' in item]
+            if len(details) != len(triggered):
+                raise ValueError('Expected one recovery per triggered episode')
+            output['arms'][name]['recovery'] = dict(
+                triggered=len(triggered), successes=sum(int(r['stats']['success']) for r in triggered),
+                turns=sum(bool(item.get('recovery_turn')) for item in events),
+                skipped=sum(item['skipped'] for item in details),
+                shortened=sum(item['skipped'] > 0 for item in details),
+                invalid_outlines=sum('outline_error' in item for item in events))
         if name == reference:
             ref_grouped, ref_success = grouped, success
             continue

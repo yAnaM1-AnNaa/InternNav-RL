@@ -68,6 +68,8 @@ def interactive(data):
         scores[alias] = pick(report, ('successes', 'statuses', 'pairs', 'macro'))
         scores[alias]['policy'] = report['policy']
         scores[alias]['config'] = {k: v for k, v in report['config'].items() if k != 'model'}
+        if 'recovery' in report:
+            scores[alias]['recovery'] = report['recovery']
         if 'triggers' in report:
             scores[alias].update(pick(report, ('triggers', 'failures_at_trigger')))
     for alias, row in data['paired'].items():

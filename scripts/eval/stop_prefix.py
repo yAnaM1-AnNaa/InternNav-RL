@@ -84,12 +84,6 @@ def compare(records, *, scenes=None, references=None):
         changed = [uid for uid, row in rows.items() if row['intervened']]
         result['arms'][name]['triggers'] = len(changed)
         result['arms'][name]['failures_at_trigger'] = sum(not rows[uid]['stats']['success'] for uid in changed)
-        for key in ('macro', 'micro'):
-            del result['arms'][name][key]['elapsed_s']
-        for key in ('difference', 'ci95'):
-            del result['paired'][name][key]['elapsed_s']
-        for values in result['arms'][name]['by_scene'].values():
-            del values['elapsed_s']
         result['arms'][name]['trigger_steps'] = {uid: rows[uid]['stats']['moves'] for uid in changed}
     return result
 

@@ -48,7 +48,7 @@ def rescore(root, groups, raw, references, *, only=()):
         reference = spec['reference']
         if reference not in arms:
             raise ValueError('Unknown reference arm')
-        arms = {reference: arms.pop(reference), **arms}
+        arms = {reference: arms[reference], **arms}
         locations = None
         split = spec.get('split')
         if split:
