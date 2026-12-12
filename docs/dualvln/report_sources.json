@@ -1,24 +1,5 @@
 {
   "confirmation": true,
-  "interactive": {
-    "landmarks": "landmark_main/summary",
-    "ce_main": "ce_main/summary",
-    "ce_long": "ce_main/long",
-    "ce_stops": "ce_main/stops",
-    "ce_memory": "ce_memory/summary",
-    "ce_memory_long": "ce_memory/summary_long",
-    "ce_memory_lora": "ce_memory/summary_lora",
-    "ce_memory_lora_long": "ce_memory/summary_lora_long",
-    "ce_limited": "ce_limited/summary",
-    "ce_limited_long": "ce_limited/summary_long"
-  },
-  "diagnostics": [
-    "landmarks",
-    "ce_main",
-    "ce_memory",
-    "ce_memory_lora",
-    "ce_limited"
-  ],
   "aggregates": {
     "boundaries": "boundaries",
     "outline_g2": "outline_eval/0/summary",
@@ -26,5 +7,82 @@
   },
   "weights": [
     "round3/outline.pt"
-  ]
+  ],
+  "rollouts": {
+    "landmarks": {
+      "reference": "direct",
+      "arms": {
+        "direct": "landmark_main/direct",
+        "lora": "landmark_main/lora",
+        "history_free": "landmark_main/history_free",
+        "guide": "landmark_main/guide"
+      },
+      "scenes": 3,
+      "episodes": 24,
+      "limit": 8
+    },
+    "ce_main": {
+      "reference": "direct",
+      "arms": {
+        "direct": "ce_main/direct",
+        "lora": "ce_main/lora",
+        "sentence": "ce_main/sentence"
+      },
+      "scenes": 11,
+      "episodes": 66,
+      "limit": 6,
+      "split": "val_unseen",
+      "long": true,
+      "stops": true
+    },
+    "ce_memory": {
+      "reference": "direct",
+      "arms": {
+        "direct": "ce_main/direct",
+        "coverage": "ce_memory/direct"
+      },
+      "scenes": 11,
+      "episodes": 66,
+      "limit": 6,
+      "split": "val_unseen",
+      "long": true
+    },
+    "ce_memory_lora": {
+      "reference": "lora",
+      "arms": {
+        "lora": "ce_main/lora",
+        "coverage_lora": "ce_memory/lora"
+      },
+      "scenes": 11,
+      "episodes": 66,
+      "limit": 6,
+      "split": "val_unseen",
+      "long": true
+    },
+    "ce_limited": {
+      "reference": "direct",
+      "arms": {
+        "direct": "ce_main/direct",
+        "limited": "ce_limited/direct"
+      },
+      "scenes": 11,
+      "episodes": 66,
+      "limit": 6,
+      "split": "val_unseen",
+      "long": true
+    },
+    "ce_blind": {
+      "reference": "stationary",
+      "arms": {
+        "stationary": "ce_priors/stationary",
+        "forward": "ce_priors/forward"
+      },
+      "scenes": 11,
+      "episodes": 66,
+      "limit": 6,
+      "split": "val_unseen",
+      "long": false,
+      "diagnostics": false
+    }
+  }
 }

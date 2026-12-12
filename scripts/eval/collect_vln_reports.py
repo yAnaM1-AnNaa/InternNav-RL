@@ -172,13 +172,15 @@ def compile_reports(root, extra=(), manifest=None):
                    for c in full['conditions']},
             vs_teacher={item['comparison']['mode']: item['metrics'] for item in full['comparisons']},
         )
+    from scripts.eval.rescore_rollouts import layout
     diagnostics = {}
-    for key, path in plan.get('interactive', {}).items():
+    reports, audited = layout(plan.get('rollouts', {}))
+    for key, path in reports.items():
         if not key or key in navigation:
             raise ValueError('Missing or repeated alias')
         navigation[key] = interactive(read(f'{r3}/{path}.json'))
-    for key in plan.get('diagnostics', []):
-        path = plan['interactive'][key]
+    for key in audited:
+        path = reports[key]
         detail = read(f'{r3}/{path}_diagnostics.json')
         match = navigation[key]
         if (set(detail['arms']) != set(match['scores']) or detail['episodes'] != match['episodes'] or
