@@ -121,10 +121,10 @@ class GoalPlanner:
 
 class GoalTask:
     """The waypoint model stops a step. Only the high-level planner may declare DONE."""
-    def __init__(self, name, config):
+    def __init__(self, name, config, *, mode=None):
         self.name = name
         self.goal = config['goal']
-        self.mode = os.getenv('INTERNVL_GOAL_MODE', 'closed_loop')
+        self.mode = os.getenv('INTERNVL_GOAL_MODE', 'closed_loop') if mode is None else mode
         if self.mode not in ('closed_loop', 'direct'):
             raise ValueError('Expected INTERNVL_GOAL_MODE=closed_loop or direct')
         if ('instructions' in config or not isinstance(self.goal, str) or not self.goal.strip()

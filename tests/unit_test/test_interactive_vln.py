@@ -1,0 +1,180 @@
+"""Paired starts, controller semantics and independent rescoring without Habitat or a GPU."""
+import copy
+import gzip
+import json
+import math
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from scripts.eval.interactive_policy import Hierarchy, Straight, split_sentences
+from scripts.eval.interactive_vln import (
+    Episode, Observation, landmarks, relative_pose, route_episodes, run_episode, score, select_tasks,
+)
+from scripts.eval.run_interactive import write_record
+from scripts.eval.summarize_interactive import check, read_arm, summarize
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+class World:
+    def __init__(self):
+        self.sim = self
+        self.distance_calls = 0
+
+    def reset(self, position, yaw):
+        self.position = position
+        self.distance_calls = 0
+        return dict(position=position, yaw=yaw)
+
+    def step(self, action):
+        assert self.distance_calls == 0
+        assert action == 'move_forward'
+        self.position = (0., 0., self.position[2]-.25)
+        return dict(position=self.position, yaw=0., distance=.25, collided=False)
+
+    def geodesic(self, a, b):
+        self.distance_calls += 1
+        return math.dist(a, b)
+
+    def down_view(self):
+        raise AssertionError('The control is blind')
+
+
+def sample(key='0', goal=5., scene='room', **kwargs):
+    return Episode(scene, key, (0., 0., 0.), 0., (0., 0., -goal), 'Walk forward.', 1., **kwargs)
+
+
+def record(task, count, rank=1, *, budget=21):
+    row = run_episode(World(), task, Straight(count), seed=42, budget=budget)
+    row.update(arm='straight', rank=rank, elapsed_s=.1,
+               config=dict(protocol=1, dataset='dummy', budget=budget, seed=42, keep_near=False, manifest='x'))
+    return row
+
+
+def test_explicit_stop_and_same_start_control(tmp_path):
+    ref = record(sample(), 0)
+    end = record(sample(), 20)
+    assert not ref['stats']['success']
+    assert end['stats']['success'] and end['stats']['spl'] == 1.
+    assert check(end).uid == 'room/0'
+    timeout = record(sample(), 20, budget=20)
+    assert check(timeout).uid == 'room/0'
+    assert timeout['stats']['missed_stop'] and not timeout['stats']['success']
+    assert not score([1.0], 0., 'done', 1.)['success']
+    assert score([0.], 0., 'done', 1.)['spl'] == 1.
+    with pytest.raises(ValueError):
+        score([np.inf], 0., 'done', 1.)
+    file = tmp_path / 'straight' / 'room' / '0.json'
+    write_record(file, end)
+    read = read_arm(file.parents[1], limit=1)
+    assert list(read) == ['room/0']
+    with pytest.raises(ValueError, match='Missing ranks'):
+        read_arm(file.parents[1], limit=2)
+    for update in ({'seed': -1}, {'distances': [0.]}, {'events': []},
+                   {'stats': dict(end['stats'], success=False)}, {'positions': [[0., 0., 0.]]*21}):
+        with pytest.raises(ValueError):
+            check(dict(end, **update))
+
+
+def test_macro_and_matching_bootstrap():
+    a, b = {}, {}
+    for i, scene in enumerate(['a', 'b', 'b', 'b']):
+        task = sample(str(i), scene=scene)
+        a[task.uid] = record(task, 0)
+        b[task.uid] = record(task, 20 if not i else 0)
+    summary = summarize(dict(base=a, new=b), expected_scenes=2)
+    assert summary['arms']['new']['micro']['success'] == .25
+    assert summary['arms']['new']['macro']['success'] == .5
+    assert summary['paired']['new']['difference']['success'] == .5
+    assert summary['paired']['new']['ci95']['success'] == [0., 1.]
+    assert summary['paired']['new']['gained'] == 1 and not summary['paired']['new']['lost']
+    bad = copy.deepcopy(b)
+    bad['a/0']['rank'] = 2
+    with pytest.raises(ValueError, match='Different episode'):
+        summarize(dict(base=a, changed=bad))
+    del bad['a/0']
+    with pytest.raises(ValueError, match='Unpaired'):
+        summarize(dict(base=a, changed=bad))
+    with pytest.raises(ValueError, match='Expected 3 scenes'):
+        summarize(dict(base=a), expected_scenes=3)
+
+
+def test_pairs_start_together_and_swap_targets():
+    pairs = list(landmarks(ROOT / 'scripts/eval/configs/paired_landmarks.json'))
+    assert len(pairs) == 24 and len({item.pair for item in pairs}) == 12
+    for a, b in zip(pairs[::2], pairs[1::2]):
+        assert a.seed(314) == b.seed(314) and a.start == b.start and a.yaw == b.yaw
+        assert a.other_goal == b.goal and b.other_goal == a.goal
+    left = sample(pair='p', other_goal=(0., 0., -2.))
+    right = Episode('room', '1', left.start, left.yaw, left.other_goal, 'Walk a little.', 1.,
+                    pair='p', other_goal=left.goal)
+    rows = {task.uid: record(task, 20, i) for i, task in enumerate([left, right], 1)}
+    assert check(rows[right.uid]) == right
+    summary = summarize(dict(test=rows))['arms']['test']
+    assert summary['pairs'] == dict(pairs=1, both_success=0, both_swapped=0, different_commands=0)
+    assert summary['macro']['swap_gap'] == 0
+    with pytest.raises(ValueError, match='Incomplete'):
+        summarize(dict(test={left.uid: rows[left.uid]}))
+
+
+def test_routes_are_deduplicated_before_ranking(tmp_path):
+    file = tmp_path / 'v.json.gz'
+    base = dict(scene_id='mp3d/room/room.glb', start_position=[0, 0, 0], start_rotation=[0, 0, 0, 1],
+                goals=[dict(position=[5, 0, 0])], instruction=dict(instruction_text='Turn left.'))
+    with gzip.open(file, 'wt', encoding='utf8') as f:
+        json.dump(dict(episodes=[dict(base, episode_id=i, trajectory_id=i//3) for i in reversed(range(6))]), f)
+    routes = list(route_episodes(file))
+    selected = select_tasks(World(), routes, unique_routes=True)
+    assert {task.key for task in selected} == {'0', '3'}
+    assert select_tasks(World(), routes[::-1], unique_routes=True, limit=1) == selected[:1]
+    with pytest.raises(ValueError, match='Unexpected initial'):
+        select_tasks(World(), [sample(goal=.1)], unique_routes=True)
+    with pytest.raises(ValueError, match='Ill-posed'):
+        select_tasks(World(), [sample(other_goal=(0., 0., -4.))])
+    for scene in ('../', 'a/b', '.'):
+        with pytest.raises(ValueError):
+            sample(scene=scene)
+
+
+def test_relative_pose_and_stall_limit():
+    origin = dict(position=(12., 1., 10.), yaw=math.pi/2)
+    current = dict(position=(11., 1., 11.), yaw=-math.pi)
+    assert relative_pose(origin, current) == pytest.approx([1., 1., math.pi/2])
+    nav = SimpleNamespace(reset=lambda seed: None, move=lambda *args: 'move_forward')
+    for mode in ['direct', 'sentence', 'lora']:
+        policy = Hierarchy(nav, mode, lambda *args: 'NEXT Go.')
+        policy.reset('Go forward.', 0)
+        for i in range(4):
+            command, _ = policy.act(Observation(None, (0., 0., 0.), i, i > 0, 0.), None)
+            assert command == ('blocked' if i == 3 else 'move_forward')
+
+
+def test_local_stop_replans_with_no_evaluator_information():
+    nav_calls = []
+    nav = SimpleNamespace(reset=lambda seed: None, new_step=lambda: nav_calls.append('boundary'),
+                          move=lambda obs, text, down, info: nav_calls.append(text) or 'stop')
+    route = 'Turn right. Go to desk.'
+    assert split_sentences(route) == ['Turn right.', 'Go to desk.']
+    view = Observation(None, (0., 0., 0.), 0, False, 0.)
+    policy = Hierarchy(nav, 'sentence')
+    policy.reset(route, 0)
+    result, info = policy.act(view, None)
+    assert result == 'done' and len(info['plans']) == 3
+    assert nav_calls == ['Turn right.', 'boundary', 'Go to desk.']
+    calls = []
+
+    def planner(text, history, rgb):
+        calls.append(history.copy())
+        return 'NEXT Turn left.' if not history else 'BLOCKED'
+
+    policy = Hierarchy(nav, 'lora', planner)
+    policy.reset(route, 42)
+    assert policy.act(view, None)[0] == 'blocked'
+    assert calls == [[], [dict(step='Turn left.', outcome='stop')]]
+    policy = Hierarchy(nav, 'history_free', planner)
+    policy.reset(route, 42)
+    assert policy.act(view, None)[0] == 'repeated_plan'
+    assert calls[-3:] == [[], [], []]

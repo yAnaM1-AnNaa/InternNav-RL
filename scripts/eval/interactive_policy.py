@@ -1,0 +1,184 @@
+"""Synchronous DualVLN controls for measuring the effect of instruction decomposition."""
+import re
+import time
+from types import SimpleNamespace
+
+import torch
+
+from internnav.model.utils.goal_planner import GoalTask
+from internnav.model.utils.vln_utils import traj_to_actions
+from scripts.eval.interactive_vln import MOVES
+from scripts.eval.record_irostraj import reply_kind
+
+
+def load_agent(model, device):
+    from internnav.agent.internvla_n1_agent_realworld import InternVLAN1AsyncAgent
+
+    agent = InternVLAN1AsyncAgent(SimpleNamespace(
+        model_path=model, device=device, resize_w=384, resize_h=384, num_history=5, plan_step_gap=4,
+    ))
+    if agent.model.get_system1_type() != 'nextdit_async':
+        raise ValueError('Expected DualVLN with NextDiT')
+    return agent
+
+
+def split_sentences(text):
+    return [s.strip() for s in re.split(r'(?<=[.!?])\s+', text.strip()) if s.strip()]
+
+
+class Navigation:
+    """A fresh waypoint query after at most four primitive actions."""
+    def __init__(self, agent):
+        self.agent = agent
+
+    def reset(self, seed):
+        self.agent.reset()
+        self.generator = torch.Generator(device=self.agent.device).manual_seed(seed)
+        self.frame = None
+        self.index = None
+        self.pending = []
+
+    def new_step(self):
+        self.agent.reset(preserve_memory=True)
+        self.agent._visual_history.anchor = None
+        self.pending.clear()
+
+    @torch.no_grad()
+    def move(self, obs, instruction, down_view, info):
+        agent = self.agent
+        if obs.collided:
+            self.pending.clear()
+        if obs.index != self.index:
+            self.frame = agent._capture_s2_frame(obs.rgb, pose=obs.pose)
+            self.index = obs.index
+        if self.pending:
+            return self.pending.pop(0)
+        query = dict(instruction=instruction)
+        info.setdefault('queries', []).append(query)
+        start = time.monotonic()
+        action, latent, pixel = agent.step_s2(obs.rgb, None, obs.pose, instruction, None, frame=self.frame)
+        query['frames'] = [f.frame_id for f in agent._s2_input_frames]
+        text = agent.llm_output.strip()
+        query['reply'] = text
+        down = None
+        if text == '↓':
+            down = down_view()
+            action, latent, pixel = agent.step_s2(down, None, obs.pose, instruction, None, look_down=True)
+            text = agent.llm_output.strip()
+            query['down_reply'] = text
+        query['ms'] = (time.monotonic() - start) * 1000
+        kind = reply_kind(text)
+        if action == [0] or kind == 'stop':
+            return 'stop'
+        if kind == 'arrow':
+            codes = [code for code in agent.parse_actions(text) if code in (1, 2, 3)]
+        elif kind == 'pixel' and latent is not None:
+            start = time.monotonic()
+            rgb = down if down is not None else down_view()
+            inputs, _ = agent._s1_inputs.prepare(SimpleNamespace(rgb_memory=rgb), rgb, None, nextdit=True)
+            deltas = agent.model.generate_traj(
+                latent, inputs, generator=self.generator, trajectory_noise=agent.s1_noise,
+                trajectory_selector=agent._trajectory_selector, trajectory_pose=obs.pose,
+                num_inference_steps=agent.s1_steps, num_sample_trajs=32,
+            )
+            if deltas is None or not torch.isfinite(deltas).all().item():
+                query['dit_rejection'] = True
+                return 'blocked'
+            codes, path = traj_to_actions(deltas.clone(), return_trajectory=True)
+            query.update(dit_ms=(time.monotonic()-start)*1000, prefix=path[:9].tolist())
+            if not codes:
+                # Same fallback as the first pixel prediction in HabitatVlnEvaluator.
+                query['empty_path'] = True
+                codes = [2]
+        else:
+            return 'invalid_plan'
+        if not codes:
+            return 'invalid_plan'
+        self.pending = [MOVES[c-1] for c in codes[:4]]
+        return self.pending.pop(0)
+
+
+class Hierarchy:
+    """Keep model input and scored destination separate, even on the manual control."""
+    needs_rgb = True
+
+    def __init__(self, nav, arm, planner=None):
+        self.nav = nav
+        self.arm = arm
+        self.planner = planner
+        if arm not in ('direct', 'guide', 'sentence', 'lora', 'history_free'):
+            raise ValueError(f'Unknown arm {arm}')
+        if arm in ('lora', 'history_free') and planner is None:
+            raise ValueError('LoRA arm requires a planner')
+
+    def reset(self, instruction, seed, *, guide=''):
+        self.nav.reset(seed)
+        self.previous = None
+        self.stalls = 0
+        self.parts = []
+        if self.arm == 'guide':
+            if not guide:
+                raise ValueError('Missing human instruction')
+            self.parts = [guide, instruction]
+        elif self.arm == 'sentence':
+            self.parts = split_sentences(instruction)
+        self.task = GoalTask('simulation', dict(goal=instruction, max_subtasks=6,
+                                                total_time=10_000, step_time=32),
+                             mode='direct' if self.arm == 'direct' else 'closed_loop')
+
+    def propose(self, goal, history, rgb):
+        if self.parts:
+            if history and history[-1]['outcome'] != 'stop':
+                return 'BLOCKED'
+            return 'DONE' if len(history) == len(self.parts) else 'NEXT ' + self.parts[len(history)]
+        return self.planner(goal, [] if self.arm == 'history_free' else history, rgb)
+
+    def act(self, obs, down_view):
+        task = self.task
+        info = {}
+        feedback = obs.collided if self.previous == 'move_forward' else None
+        if feedback is not None:
+            self.stalls = self.stalls+1 if feedback else 0
+        if self.stalls >= 3:
+            return 'blocked', dict(feedback='blocked')
+        if task.update(obs.index, blocked=feedback):
+            info['feedback'] = task.history[-1]['outcome']
+        while not task.completed:
+            if task.needs_plan:
+                start = time.monotonic()
+                planner = self.planner if self.arm == 'lora' else self.propose
+                task.plan(planner, obs.rgb, clock=lambda: obs.index)
+                info.setdefault('plans', []).append(dict(
+                    answer=task.active or task.status, ms=(time.monotonic()-start)*1000,
+                    attempts=len(task.history),
+                ))
+                if task.completion_checks:
+                    info['plans'][-1]['completion'] = task.completion_checks[-1]
+                if task.completed:
+                    break
+                if task.history:
+                    self.nav.new_step()
+            result = self.nav.move(obs, task.instruction(), down_view, info)
+            if result == 'stop':
+                # A local STOP is never silently promoted to global success in the LoRA arm.
+                task.update(obs.index, stopped=True)
+                info.setdefault('ends', []).append(dict(task.history[-1]))
+                continue
+            self.previous = result
+            return result, info
+        status = {'declared_done': 'done', 'step_timeout': 'step_limit'}.get(task.status, task.status)
+        return status, info
+
+
+class Straight:
+    """A language- and vision-free control. Stop after a fixed number of attempted translations."""
+    needs_rgb = False
+
+    def __init__(self, count):
+        self.count = count
+
+    def reset(self, instruction, seed, *, guide=''):
+        pass
+
+    def act(self, obs, down_view):
+        return ('move_forward' if obs.index < self.count else 'done'), {}
