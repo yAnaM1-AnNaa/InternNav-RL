@@ -119,6 +119,26 @@ def test_stopping_rules_use_only_measured_prefix_and_cannot_append_a_stop_after_
     assert 'elapsed_s' not in compare({past['uid']: past})['arms']['travel5']['macro']
 
 
+def test_diagnostic_counts_timeout_done_and_event_frame_prefixes():
+    from scripts.eval.rollout_diagnostics import command_change, diagnose, failures, handoffs
+    row = record(sample(), 3)
+    row['events'][-1]['info'] = dict(plans=[dict(answer='declared_done')], feedback='step_timeout')
+    assert failures(row) == 'done_after_timeout'
+    row['events'][-1]['info']['ends'] = [dict(outcome='stop')]
+    assert failures(row) == 'done_after_local_stop'
+    line = [[x/8, 0] for x in range(9)]
+    for step in row['events'][:3]:
+        step['info'] = dict(queries=[dict(reply='40 65', prefix=line)])
+    diag = diagnose({'base': {row['uid']: row}}, 1)['arms']['base']
+    assert diag['answers'] == {'pixel': 3} and diag['differing_sequences'] == 0
+    assert diag['handoffs']['prefixes']['50cm'] == dict(n=2, routes=1, mean_m=pytest.approx(0.))
+    row['events'][1]['info']['plans'] = [dict(answer='continue')]
+    assert handoffs([row])['adjacent'] == 1
+    row['events'][1]['info'] = dict(queries=[dict(reply='←')])
+    assert handoffs([row])['adjacent'] == 0
+    assert command_change(row, record(sample(), 2)) == 2
+
+
 def test_macro_and_matching_bootstrap():
     a, b = {}, {}
     for i, scene in enumerate(['a', 'b', 'b', 'b']):
