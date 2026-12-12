@@ -502,6 +502,245 @@
       "threshold": 0.3,
       "train_rows": 510
     },
+    "order_audit": {
+      "first": {
+        "at_start": 16,
+        "changes": {
+          "difference/action_only": {
+            "after": 2,
+            "before": 0,
+            "gained": 2,
+            "lost": 0,
+            "n": 4
+          },
+          "difference/down_text": {
+            "after": 8,
+            "before": 4,
+            "gained": 5,
+            "lost": 1,
+            "n": 22
+          },
+          "difference/level_text": {
+            "after": 5,
+            "before": 0,
+            "gained": 5,
+            "lost": 0,
+            "n": 10
+          },
+          "difference/level_type": {
+            "after": 15,
+            "before": 2,
+            "gained": 13,
+            "lost": 0,
+            "n": 29
+          },
+          "difference/same": {
+            "after": 0,
+            "before": 0,
+            "gained": 0,
+            "lost": 0,
+            "n": 1
+          },
+          "terminal/blocked": {
+            "after": 2,
+            "before": 0,
+            "gained": 2,
+            "lost": 0,
+            "n": 9
+          },
+          "terminal/done": {
+            "after": 7,
+            "before": 6,
+            "gained": 2,
+            "lost": 1,
+            "n": 12
+          },
+          "terminal/invalid_plan": {
+            "after": 15,
+            "before": 0,
+            "gained": 15,
+            "lost": 0,
+            "n": 22
+          },
+          "terminal/timeout": {
+            "after": 6,
+            "before": 0,
+            "gained": 6,
+            "lost": 0,
+            "n": 23
+          }
+        },
+        "checked_previews": 259,
+        "checked_queries": 263,
+        "drop_one_scene": {
+          "ne_m": {
+            "maximum": -1.6151983994990589,
+            "mean": -1.9486930406454839,
+            "minimum": -2.2737364942828817
+          },
+          "oracle_success": {
+            "maximum": 0.36666666666666664,
+            "mean": 0.3333333333333333,
+            "minimum": 0.3
+          },
+          "s2": {
+            "maximum": 4.949999999999998,
+            "mean": 3.318181818181817,
+            "minimum": 2.0333333333333323
+          },
+          "spl": {
+            "maximum": 0.37916001083666734,
+            "mean": 0.3446909189424249,
+            "minimum": 0.3136949947093226
+          },
+          "strict_1m": {
+            "maximum": 0.23333333333333334,
+            "mean": 0.19696969696969696,
+            "minimum": 0.16666666666666666
+          },
+          "success": {
+            "maximum": 0.39999999999999997,
+            "mean": 0.36363636363636365,
+            "minimum": 0.3333333333333333
+          }
+        },
+        "episodes": 66,
+        "first_reply_change": {
+          "arrow_to_arrow": 10,
+          "arrow_to_down": 16,
+          "down_to_arrow": 4,
+          "other_to_down": 7,
+          "pixel_to_down": 2,
+          "pixel_to_pixel": 22
+        },
+        "initial": {
+          "arrow_to_arrow": 55,
+          "arrow_to_down": 3,
+          "down_to_arrow": 2,
+          "down_to_down": 3,
+          "other_to_down": 2,
+          "pixel_to_down": 1
+        },
+        "median_first_difference": 4,
+        "scenes": 11,
+        "uid_sha256": "b4f2b937e473cf14f9a8813a4148eaa68e1bd455c8d38823c8b232c438a2329a"
+      },
+      "replication": {
+        "at_start": 17,
+        "changes": {
+          "difference/action_only": {
+            "after": 3,
+            "before": 3,
+            "gained": 2,
+            "lost": 2,
+            "n": 7
+          },
+          "difference/down_text": {
+            "after": 7,
+            "before": 5,
+            "gained": 3,
+            "lost": 1,
+            "n": 18
+          },
+          "difference/level_text": {
+            "after": 1,
+            "before": 1,
+            "gained": 1,
+            "lost": 1,
+            "n": 8
+          },
+          "difference/level_type": {
+            "after": 15,
+            "before": 1,
+            "gained": 14,
+            "lost": 0,
+            "n": 27
+          },
+          "terminal/blocked": {
+            "after": 2,
+            "before": 0,
+            "gained": 2,
+            "lost": 0,
+            "n": 6
+          },
+          "terminal/done": {
+            "after": 9,
+            "before": 10,
+            "gained": 3,
+            "lost": 4,
+            "n": 15
+          },
+          "terminal/invalid_plan": {
+            "after": 10,
+            "before": 0,
+            "gained": 10,
+            "lost": 0,
+            "n": 28
+          },
+          "terminal/timeout": {
+            "after": 5,
+            "before": 0,
+            "gained": 5,
+            "lost": 0,
+            "n": 11
+          }
+        },
+        "checked_previews": 141,
+        "checked_queries": 208,
+        "drop_one_scene": {
+          "ne_m": {
+            "maximum": -1.201991832366696,
+            "mean": -1.5143415754040082,
+            "minimum": -2.075848302907414
+          },
+          "oracle_success": {
+            "maximum": 0.3703703703703704,
+            "mean": 0.33333333333333337,
+            "minimum": 0.2962962962962963
+          },
+          "s2": {
+            "maximum": 10.851851851851851,
+            "mean": 10.283333333333333,
+            "minimum": 9.462962962962962
+          },
+          "spl": {
+            "maximum": 0.3089292708848524,
+            "mean": 0.27146166631981433,
+            "minimum": 0.2299821631112386
+          },
+          "strict_1m": {
+            "maximum": 0.2222222222222222,
+            "mean": 0.18333333333333332,
+            "minimum": 0.14814814814814814
+          },
+          "success": {
+            "maximum": 0.3148148148148148,
+            "mean": 0.26666666666666666,
+            "minimum": 0.2222222222222222
+          }
+        },
+        "episodes": 60,
+        "first_reply_change": {
+          "arrow_to_arrow": 8,
+          "arrow_to_down": 11,
+          "down_to_arrow": 3,
+          "other_to_arrow": 6,
+          "other_to_down": 7,
+          "pixel_to_pixel": 18
+        },
+        "initial": {
+          "arrow_to_arrow": 42,
+          "arrow_to_down": 3,
+          "down_to_arrow": 2,
+          "down_to_down": 7,
+          "other_to_arrow": 4,
+          "other_to_down": 2
+        },
+        "median_first_difference": 4.5,
+        "scenes": 10,
+        "uid_sha256": "dee83a6387faf03f7121596ffa023c0462e9b7c624f902d4a7727d5c664175c1"
+      }
+    },
     "outline_g2": {
       "adapter_sha256": "6d490a704f834e28cbad26714d188feccf67091002dd5206ff6df5409c85e757",
       "data_sha256": "3e21c8355b889ae0f0cf38215887c2a04b2fb181f0dbc16f4333a3d520959cd6",
@@ -22146,6 +22385,7 @@
     "round3/landmark_prior/summary.json": "7a633cc2a89a52ff7efc2bb96b8c2f727336377633e8a95566dd191eb7ed1807",
     "round3/old_views/0.json": "0220dfd40db0ca05fb24fe2943366ee88218904e2507fd7dd0f2e2afabdc0304",
     "round3/old_views/1.json": "f8e8d1cca48613afb2681fe4867da47e94125835ef1c5052b5ae30f00524122e",
+    "round3/order_audit.json": "59c525261a5fce00ec49501556d1716f820f81829d85f91e8586c4c1eb6915db",
     "round3/outline_eval/0/summary.json": "efcb40a50400e8b7ae8ae6002ba5353770ce2fc2a77d79845cf05f22cdcb31f6",
     "round3/outline_eval/1/summary.json": "30423fd62bca9d8619c8e352c5dcab7ccbb1f8716eafaeacd52c9a160ffd4c99",
     "round3/prefix/held_lock_paired_prefix.json": "9d95dc62a676f6f673e15dcec6e255f4c3db4c9ef7c5e0a189fc8bfc5f5fafe8",
