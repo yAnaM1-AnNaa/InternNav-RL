@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>DualVLN · 同起点轨迹复核</title>
+<style>
+*{box-sizing:border-box}
+:root{--blue:#006c73;--ink:#192a33;--muted:#5a7076;--line:#d8e2e3;--pale:#edf4f3;--mono:"Cascadia Mono",Consolas,monospace}
+body{background:#f2f5f4;color:var(--ink);font:15px/1.55 "Segoe UI","Microsoft YaHei",sans-serif;margin:0}
+main{width:min(1360px,96%);margin:28px auto}
+h1,h2,p{margin:0}h1{font-size:clamp(23px,2.6vw,36px);letter-spacing:-.03em}h2{font-size:16px}
+label,small,.sub{color:var(--muted);font-size:13px}header,.row,nav{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{margin-bottom:16px}.stamp{color:var(--blue);font:600 13px var(--mono);letter-spacing:.1em}
+button,select{font:inherit;padding:8px 12px;background:white;border:1px solid #b8cbcf;color:var(--ink);border-radius:8px;max-width:100%;cursor:pointer}
+button:hover{background:var(--pale)}button:disabled{opacity:.35;cursor:default}button:focus-visible,select:focus-visible{outline:3px solid #7dcad0}
+nav{justify-content:flex-start}#route{flex:1;min-width:240px;font:14px var(--mono)}
+.box,.card{border:1px solid var(--line);border-radius:13px;background:white;padding:16px}
+.box{margin-top:14px}
+#instruction{font:17px/1.5 "Segoe UI",sans-serif;margin:8px 0 14px;color:#0a3944}
+#summary{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}.chip{flex:1 1 185px;text-align:left;border-top:4px solid var(--arm);padding:11px 15px}
+.chip span{display:block;font-size:22px;font-weight:650}.chip strong{font-size:14px;color:var(--arm)}
+.chip[aria-pressed=true]{box-shadow:0 0 0 2px var(--arm) inset}
+.split{display:grid;grid-template-columns:minmax(330px,1.25fr) 1fr;gap:14px;margin-top:14px;align-items:stretch}
+#map{width:100%;height:auto;min-height:245px;display:block}
+.control{display:flex;align-items:center;gap:12px;margin:12px 0}
+#frame{width:100%;accent-color:var(--blue)}
+output{white-space:nowrap;font:14px var(--mono)}
+.photo{display:grid;grid-template-columns:minmax(160px,45%) 1fr;gap:14px;align-items:start;margin:12px 0}
+figure{margin:0}img{display:block;width:100%;aspect-ratio:4/3;object-fit:contain;background:#edf4f3;border-radius:7px}
+#facts{font-variant-numeric:tabular-nums;font-size:14px}
+#details{overflow-wrap:anywhere;min-height:84px;background:var(--pale);padding:12px;border-radius:8px}
+#plans{max-height:235px;overflow:auto;padding-left:22px;margin-bottom:2px}
+#plans button{padding:3px 7px;margin:3px 7px 3px 0;color:var(--blue);font:12px var(--mono)}
+#plans li{margin-bottom:4px}.yes{color:#006c59}.no{color:#984627}
+table{border-collapse:collapse;width:100%;font-size:14px;white-space:nowrap;font-variant-numeric:tabular-nums}
+th,td{border-bottom:1px solid var(--line);padding:8px 10px;text-align:right}th{color:var(--muted);font-weight:500}th:first-child,td:first-child{text-align:left}
+footer{font-size:13px;color:var(--muted);margin:12px}
+@media(max-width:930px){.split{grid-template-columns:1fr}.photo{grid-template-columns:42% auto}}
+@media(max-width:460px){.box,.card{padding:10px}.photo{grid-template-columns:1fr}nav{gap:6px}#map{min-height:0}}
+</style>
+</head>
+<body>
+<main>
+<header><div><div class="stamp">DUALVLN / ROLLOUT REVIEW</div><h1>同起点轨迹复核</h1></div><span class="sub" id="meta"></span></header>
+<section id="summary" aria-label="选择策略"></section>
+<section class="box">
+<nav><button id="prev">上一条</button><select id="route" aria-label="选择路线"></select><button id="next">下一条</button>
+<select id="filter" aria-label="过滤路线"><option value="all">全部路线</option><option value="won">至少一个策略成功</option><option value="different">成败不同</option><option value="miss">到过却没停</option><option value="blocked">出现受阻</option></select></nav>
+<p id="instruction"></p>
+<div class="control"><button id="back" aria-label="上一步">−</button><input id="frame" type="range" min="0" value="0" aria-label="命令序号"><button id="step" aria-label="下一步">＋</button><output id="counter"></output></div>
+<p class="sub">时间轴按原子动作对齐。选择上方策略切换照片和决策。可用左右键逐步查看。</p></section>
+<div class="split"><article class="card"><div class="row"><h2>俯视轨迹</h2><small>点线显示后续路径</small></div>
+<svg viewBox="0 0 600 385" id="map" role="img" aria-label="起点、目标和每个策略的水平轨迹"></svg>
+<p class="sub">方形为起点，十字为目标。圆圈仅表示平面半径，实际成功以可行走区域上的测地距离和明确停车为准。</p></article>
+
+<article class="card"><div class="row"><h2 id="legend">决策</h2><small id="at"></small></div>
+<div class="photo"><figure><img id="shot" alt="该回合的相机画面"><figcaption id="shotnote" class="sub"></figcaption></figure><div id="facts"></div></div>
+<div id="details"></div>
+<h2 style="margin-top:14px">高层决策</h2>
+<ol id="plans"></ol>
+</article></div>
+<section class="box" style="overflow:auto">
+<div class="row"><h2>本回合结果</h2><small id="start"></small></div>
+<table><thead><tr><th>策略</th><th>结局</th><th>运动步数</th><th>受阻</th><th>路程</th><th>最近距离</th><th>终点误差</th><th>SPL</th></tr></thead><tbody id="scores"></tbody></table>
+</section>
+<footer>每个回合独立重置，策略只接收当时可用的观测与指令。目标、后续轨迹和距离仅供复核。顶部比例按场景等权，筛选只影响当前列表。SPL 为路径长度加权的成功率。照片按采样间隔保存，查看时显示最近一次已保存的水平视图。</footer>
+</main>
+<script type="application/json" id="dataset">__VLN_DATA__</script>
+<script>
+'use strict'
+const el=id=>document.getElementById(id)
+const data=JSON.parse(el('dataset').textContent)
+const colors=['#086c71','#c45b22','#5651a6','#397433','#995179','#3661a0','#80590e']
+const labels={direct:'原指令直达',lora:'LoRA 拆分',history_free:'无高层历史',guide:'人工分段',sentence:'按句拆分',coverage:'覆盖记忆',limited:'方向约束',memory:'覆盖记忆'}
+const actions={move_forward:'前进',turn_left:'左转',turn_right:'右转',done:'声明完成',blocked:'受阻或分段拒绝',invalid_plan:'无效指令',repeated_plan:'重复指令',step_limit:'子任务上限',timeout:'动作超时',declared_done:'声明完成',step_timeout:'分段超时'}
+const label=i=>labels[data.arms[i].name]||data.arms[i].name
+const pct=x=>(100*x).toFixed(1)+'%'
+const m=x=>x.toFixed(2)+' m'
+const status=s=>s.success?'成功':s.false_stop?'误停':actions[s.status]||s.status
+const tr=(tag,parent,txt,cls='')=>{const o=document.createElement(tag);o.className=cls;o.textContent=txt;parent.append(o);return o}
+let active=0,index=0,step=0,shown=[]
+el('meta').textContent=data.scenes+' 个场景  /  '+data.routes.length+' 条指令  /  '+data.arms.length+' 种策略'
+function choose(i){
+  active=i
+  Array.from(el('summary').children).forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)))
+  display()
+}
+data.arms.forEach((arm,i)=>{
+  const b=tr('button',el('summary'),'','chip')
+  b.style.setProperty('--arm',colors[i%colors.length])
+  tr('strong',b,label(i))
+  tr('span',b,pct(arm.success)+' · '+arm.correct+'/'+data.routes.length)
+  tr('small',b,'到过 '+pct(arm.reached)+'   /   SPL '+arm.spl.toFixed(3))
+  b.onclick=()=>choose(i)
+})
+function filter(){
+  const mode=el('filter').value
+  shown=data.routes.filter(r=>{
+    const a=r.records.map(rec=>rec.status)
+    if(mode==='won')return a.some(s=>s.success)
+    if(mode==='different')return a.some(s=>s.success)&&a.some(s=>!s.success)
+    if(mode==='miss')return a.some(s=>s.missed_stop)
+    if(mode==='blocked')return a.some(s=>s.blocked_moves>0||s.status==='blocked')
+    return true
+  })
+  if(!shown.length){
+    shown=data.routes
+    el('filter').value='all'
+    el('meta').textContent='该筛选无匹配，已恢复全部路线。'
+  }else{
+    el('meta').textContent=data.scenes+' 个场景  /  已显示 '+shown.length+' 条，共 '+data.routes.length+' 条'
+  }
+  el('route').replaceChildren()
+  shown.forEach((r,i)=>{tr('option',el('route'),String(i+1).padStart(2,'0')+'   '+r.id).value=i})
+  loadRoute(0)
+}
+function loadRoute(n){
+  index=Math.min(shown.length-1,Math.max(0,n))
+  const r=shown[index]
+  el('route').value=index
+  el('frame').max=Math.max(...r.records.map(rec=>rec.status.moves))
+  el('instruction').textContent=r.instruction
+  el('start').textContent='起始距离 '+m(r.records[0].status.initial_m)+'　成功半径 '+m(r.radius)
+  el('scores').replaceChildren()
+  r.records.forEach((rec,i)=>{
+    const s=rec.status,row=tr('tr',el('scores'),'')
+    tr('td',row,label(i)).style.color=colors[i%colors.length]
+    tr('td',row,status(s),s.success?'yes':'no')
+    ;[s.moves,s.blocked_moves,m(s.path_m),m(s.closest_m),m(s.ne_m),s.spl.toFixed(3)].forEach(x=>tr('td',row,x))
+  })
+  el('prev').disabled=index===0
+  el('next').disabled=index===shown.length-1
+  setStep(0)
+}
+function setStep(n){
+  step=Math.max(0,Math.min(n,+el('frame').max))
+  el('frame').value=step
+  el('back').disabled=!step
+  el('step').disabled=step===+el('frame').max
+  el('counter').textContent=step+' / '+el('frame').max
+  display()
+}
+function map(r) {
+  const svg=el('map')
+  svg.replaceChildren()
+  function shape(type,attrs,txt=''){
+    const o=document.createElementNS('http://www.w3.org/2000/svg',type)
+    for(const [k,v] of Object.entries(attrs))o.setAttribute(k,v)
+    o.textContent=txt
+    svg.appendChild(o)
+  }
+  const radius=r.radius
+  const pts=r.records.flatMap(rec=>rec.points)
+  pts.push(r.goal.map(x=>x-radius),r.goal.map(x=>x+radius))
+  const min=[0,1].map(i=>Math.min(...pts.map(p=>p[i])))
+  const max=[0,1].map(i=>Math.max(...pts.map(p=>p[i])))
+  const unit=Math.min(535/(max[0]-min[0]),310/(max[1]-min[1]))
+  const view=p=>p.map((x,i)=>[300,180][i]+unit*(x-(max[i]+min[i])/2))
+  const [gx,gy]=view(r.goal),[sx,sy]=view(pts[0])
+  for(let x=0;x<600;x+=unit)shape('line',{x1:x,y1:5,x2:x,y2:350,stroke:'#edf1f1'})
+  for(let y=0;y<350;y+=unit)shape('line',{x1:0,y1:y,x2:600,y2:y,stroke:'#edf1f1'})
+  shape('circle',{cx:gx,cy:gy,r:radius*unit,fill:'#91b2a429',stroke:'#819b8f','stroke-dasharray':'5 4'})
+  shape('path',{d:'M'+(gx-7)+' '+gy+'h14 M'+gx+' '+(gy-7)+'v14',stroke:'#314b46','stroke-width':3})
+  shape('text',{x:gx+10,y:gy-5,'font-size':14,fill:'#314b46'},'目标')
+  const order=r.records.map((_,i)=>i).filter(i=>i!==active).concat([active])
+  function trace(path,color,width,dash='',opacity=1){
+    if(path.length<2)return
+    shape('polyline',{points:path.map(p=>view(p).join(',')).join(' '),stroke:color,fill:'none','stroke-width':width,'stroke-dasharray':dash,'stroke-linecap':'round','stroke-linejoin':'round',opacity})
+  }
+  for(const i of order){
+    const rec=r.records[i],color=colors[i%colors.length]
+    const n=Math.min(rec.points.length-1,step),[x,y]=view(rec.points[n])
+    trace(rec.points.slice(n),color,2,'5 5',i===active ? .72 : .36)
+    trace(rec.points.slice(0,n+1),color,i===active?4:2.5,'',i===active?1:.56)
+    shape('circle',{cx:x,cy:y,r:i===active?6:4,fill:color,stroke:'white','stroke-width':1.4})
+    if(i===active&&rec.events[n]){
+      const angle=rec.events[n].pose[2]+rec.yaw
+      shape('line',{x1:x,y1:y,x2:x-15*Math.sin(angle),y2:y-15*Math.cos(angle),stroke:color,'stroke-width':3})
+    }
+  }
+  shape('rect',{x:sx-4,y:sy-4,width:8,height:8,fill:'white',stroke:'#20323c','stroke-width':2})
+  shape('path',{d:'M20 361v5h'+unit+'v-5',stroke:'#244451',fill:'none','stroke-width':2})
+  shape('text',{x:24+unit,y:369,'font-size':13,fill:'#244451'},'1 m')
+}
+
+function display(){
+  const route=shown[index],rec=route.records[active]
+  const n=Math.min(step,rec.status.moves),e=rec.events[n]
+  map(route)
+  const legend=el('legend')
+  legend.style.color=colors[active%colors.length]
+  legend.textContent=label(active)
+  el('at').textContent='第 '+n+' 步 / '+rec.status.moves+' 步'
+  const now=el('facts')
+  now.replaceChildren()
+  tr('strong',now,e?(actions[e.action]||e.action):status(rec.status))
+  tr('div',now,'距目标 '+m(rec.distances[n]))
+  if(e){
+    tr('div',now,'相对朝向 '+(e.pose[2]*180/Math.PI).toFixed(0)+'°')
+    if(e.blocked)tr('div',now,'本次前进受阻','no')
+    if(e.feedback)tr('div',now,'上步反馈 '+e.feedback,'sub')
+  }
+  if(n===rec.status.moves)tr('div',now,'回合结束','sub')
+  const shot=el('shot')
+  let j=n
+  while(j>=0&&!rec.events[j]?.jpeg)j--
+  if(j<0){
+    shot.removeAttribute('src')
+    shot.style.display='none'
+    el('shotnote').textContent='无已保存的相机画面'
+  }else{
+    shot.style.display='block'
+    const url='data:image/jpeg;base64,'+rec.events[j].jpeg
+    if(shot.getAttribute('src')!==url)shot.src=url
+    el('shotnote').textContent='第 '+j+' 步的画面'+(n===j?'':'，早于当前 '+(n-j)+' 步')
+  }
+  const details=el('details')
+  details.replaceChildren()
+  let k=n
+  while(k>=0&&!rec.events[k]?.queries.length)k--
+  if(k<0){
+    tr('p',details,'此时尚未查询底层导航模型。','sub')
+  }else{
+    const queries=rec.events[k].queries
+    tr('strong',details,'最近导航查询 · 第 '+k+' 步')
+    for(const q of queries){
+      tr('p',details,q.instruction)
+      tr('p',details,'回答  '+q.replies.join(' → '))
+      tr('p',details,'观察帧 '+(q.frames.join(', ')||'未记录')+'　'+q.ms+' ms'+(q.dit?'　调用 DiT':''),'sub')
+    }
+  }
+  const plans=el('plans')
+  plans.replaceChildren()
+  rec.events.forEach((a,i)=>a.plans.forEach(answer=>{
+    const row=tr('li',plans,'',i>n?'sub':'')
+    const link=tr('button',row,'#'+i)
+    link.onclick=()=>setStep(i)
+    tr('span',row,answer)
+  }))
+  if(!plans.children.length)tr('li',plans,'本回合没有高层拆分记录。','sub')
+}
+el('prev').onclick=()=>loadRoute(index-1)
+el('next').onclick=()=>loadRoute(index+1)
+el('route').onchange=event=>loadRoute(+event.target.value)
+el('filter').onchange=filter
+el('back').onclick=()=>setStep(step-1)
+el('step').onclick=()=>setStep(step+1)
+el('frame').oninput=event=>setStep(+event.target.value)
+document.addEventListener('keydown',event=>{
+  if(event.altKey||event.metaKey||event.ctrlKey||['INPUT','SELECT'].includes(event.target.tagName))return
+  if(event.key==='ArrowRight'||event.key==='ArrowLeft'){
+    event.preventDefault()
+    setStep(step+(event.key==='ArrowRight'?1:-1))
+  }
+})
+filter()
+choose(0)
+</script>
+</body>
+</html>

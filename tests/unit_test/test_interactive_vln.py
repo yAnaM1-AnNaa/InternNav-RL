@@ -80,6 +80,28 @@ def test_explicit_stop_and_same_start_control(tmp_path):
             check(dict(end, **update))
 
 
+def test_review_export_preserves_yaw_escapes_instructions_and_rejects_bad_images(tmp_path):
+    from scripts.eval.export_rollouts import render, serialize
+    task = sample()
+    row = record(task, 2)
+    row['task']['instruction'] = 'Exit. </script><script>alert(1)</script> & stop.'
+    row['events'][0]['rgb'] = '../source.jpg'
+    folder = tmp_path / 'straight'
+    with pytest.raises(ValueError, match='frame name'):
+        serialize(row, folder, images=True)
+    row['events'][0]['rgb'] = '0000.jpg'
+    write_record(folder / (task.uid + '.json'), row)
+    dest = tmp_path / 'report.html'
+    render({'straight': folder}, dest)
+    text = dest.read_text(encoding='utf8')
+    assert '__VLN_DATA__' not in text and '<script>alert' not in text
+    raw = text.split('id="dataset">', 1)[1].split('</script>', 1)[0]
+    route = json.loads(raw)['routes'][0]
+    assert route['instruction'] == row['task']['instruction']
+    assert route['records'][0]['yaw'] == task.yaw
+    assert len(route['records'][0]['points']) == 3
+
+
 def test_stopping_rules_use_only_measured_prefix_and_cannot_append_a_stop_after_timeout():
     from scripts.eval.stop_prefix import compare, intervene, trigger
     move = dict(action='move_forward', moved_m=.25)
