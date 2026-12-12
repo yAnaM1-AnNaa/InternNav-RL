@@ -1,0 +1,374 @@
+[
+  {
+    "scene": "apartment_1",
+    "pair": "apartment_1-1",
+    "radius": 1.5,
+    "start": [
+      -0.1242237240076065,
+      -1.600250005722046,
+      4.988330841064453
+    ],
+    "yaw_deg": -30,
+    "targets": [
+      {
+        "position": [
+          3.7910349369049072,
+          -1.600250005722046,
+          -0.26451408863067627
+        ],
+        "instruction": "Go to the white sofa in the living room.",
+        "guide": "Go through the left opening into the living room."
+      },
+      {
+        "position": [
+          3.717207908630371,
+          -1.600250005722046,
+          7.685015678405762
+        ],
+        "instruction": "Stop by the dresser under the round mirror in the dining room.",
+        "guide": "Go through the doorway on the right into the dining room."
+      }
+    ]
+  },
+  {
+    "scene": "apartment_1",
+    "pair": "apartment_1-2",
+    "radius": 1.5,
+    "start": [
+      1.4195070266723633,
+      -1.600250005722046,
+      3.1701321601867676
+    ],
+    "yaw_deg": -40,
+    "targets": [
+      {
+        "position": [
+          -0.39302366971969604,
+          -1.5990678071975708,
+          0.665556788444519
+        ],
+        "instruction": "Go to the potted tree next to the large painting in the living room.",
+        "guide": "Turn left and go into the living room through the open door."
+      },
+      {
+        "position": [
+          3.8740360736846924,
+          -1.600250005722046,
+          5.44413948059082
+        ],
+        "instruction": "Stop beside the dining table on the side nearest the doorway.",
+        "guide": "Go through the doorway on the right into the dining room."
+      }
+    ]
+  },
+  {
+    "scene": "apartment_1",
+    "pair": "apartment_1-3",
+    "radius": 1.5,
+    "start": [
+      3.8740360736846924,
+      -1.600250005722046,
+      5.44413948059082
+    ],
+    "yaw_deg": 0,
+    "targets": [
+      {
+        "position": [
+          1.7825744152069092,
+          -1.600250005722046,
+          0.9507209062576294
+        ],
+        "instruction": "Go to the television in the living room.",
+        "guide": "Leave the dining room and cross the hall into the living room."
+      },
+      {
+        "position": [
+          6.330482482910156,
+          -1.600250005722046,
+          4.74820613861084
+        ],
+        "instruction": "Stop at the window across the dining table from the door.",
+        "guide": "Walk around the end of the dining table toward the windows."
+      }
+    ]
+  },
+  {
+    "scene": "apartment_1",
+    "pair": "apartment_1-4",
+    "radius": 1.5,
+    "start": [
+      3.7910349369049072,
+      -1.600250005722046,
+      -0.26451408863067627
+    ],
+    "yaw_deg": 130,
+    "targets": [
+      {
+        "position": [
+          -0.39302366971969604,
+          -1.5990678071975708,
+          0.665556788444519
+        ],
+        "instruction": "Go to the potted tree next to the large painting in the living room.",
+        "guide": "Walk across the rug toward the large painting."
+      },
+      {
+        "position": [
+          3.717207908630371,
+          -1.600250005722046,
+          7.685015678405762
+        ],
+        "instruction": "Stop by the dresser under the round mirror in the dining room.",
+        "guide": "Leave the living room through the open doorway and enter the dining room."
+      }
+    ]
+  },
+  {
+    "scene": "skokloster-castle",
+    "pair": "skokloster-castle-1",
+    "radius": 2.0,
+    "start": [
+      0.47261014580726624,
+      0.10922674834728241,
+      9.42556381225586
+    ],
+    "yaw_deg": -175,
+    "targets": [
+      {
+        "position": [
+          5.657339096069336,
+          0.00991860032081604,
+          19.520435333251953
+        ],
+        "instruction": "Go to the tall tiled stove next to the round screen.",
+        "guide": "Walk along the fireplace side of the table toward the tiled stove."
+      },
+      {
+        "position": [
+          -5.1350908279418945,
+          0.20991860330104828,
+          16.37885284423828
+        ],
+        "instruction": "Stop at the black cabinet under the large horse painting.",
+        "guide": "Walk past the near end of the table toward the wall with horse paintings."
+      }
+    ]
+  },
+  {
+    "scene": "skokloster-castle",
+    "pair": "skokloster-castle-2",
+    "radius": 2.0,
+    "start": [
+      0.01601940393447876,
+      0.13333956897258759,
+      20.232742309570312
+    ],
+    "yaw_deg": 0,
+    "targets": [
+      {
+        "position": [
+          -5.1350908279418945,
+          0.20991860330104828,
+          16.37885284423828
+        ],
+        "instruction": "Stop at the black cabinet under the large horse painting.",
+        "guide": "Head toward the row of chairs under the horse paintings."
+      },
+      {
+        "position": [
+          4.1415557861328125,
+          0.17968633770942688,
+          11.4265775680542
+        ],
+        "instruction": "Go to the small brown chest of drawers beside the fireplace.",
+        "guide": "Walk around the right side of the table toward the fireplace."
+      }
+    ]
+  },
+  {
+    "scene": "skokloster-castle",
+    "pair": "skokloster-castle-3",
+    "radius": 2.0,
+    "start": [
+      -3.6987152099609375,
+      0.16887468099594116,
+      11.793899536132812
+    ],
+    "yaw_deg": -120,
+    "targets": [
+      {
+        "position": [
+          1.7048909664154053,
+          0.20991861820220947,
+          15.20482063293457
+        ],
+        "instruction": "Stop beside the center table on the side facing the fireplace.",
+        "guide": "Approach the long table in the middle of the room."
+      },
+      {
+        "position": [
+          4.1415557861328125,
+          0.17968633770942688,
+          11.4265775680542
+        ],
+        "instruction": "Go to the small brown chest of drawers beside the fireplace.",
+        "guide": "Walk to the opposite wall toward the small chest on tall legs."
+      }
+    ]
+  },
+  {
+    "scene": "skokloster-castle",
+    "pair": "skokloster-castle-4",
+    "radius": 2.0,
+    "start": [
+      -5.1350908279418945,
+      0.20991860330104828,
+      16.37885284423828
+    ],
+    "yaw_deg": -85,
+    "targets": [
+      {
+        "position": [
+          5.657339096069336,
+          0.00991860032081604,
+          19.520435333251953
+        ],
+        "instruction": "Go to the tall tiled stove next to the round screen.",
+        "guide": "Walk past the table toward the stove on the far wall."
+      },
+      {
+        "position": [
+          4.1415557861328125,
+          0.17968633770942688,
+          11.4265775680542
+        ],
+        "instruction": "Go to the small brown chest of drawers beside the fireplace.",
+        "guide": "Pass the table and approach the fireplace on the opposite wall."
+      }
+    ]
+  },
+  {
+    "scene": "van-gogh-room",
+    "pair": "van-gogh-room-1",
+    "radius": 0.75,
+    "start": [
+      3.976085662841797,
+      0.17669875919818878,
+      0.004893779754638672
+    ],
+    "yaw_deg": 105,
+    "targets": [
+      {
+        "position": [
+          2.5416862964630127,
+          0.17669875919818878,
+          -1.383863925933838
+        ],
+        "instruction": "Stop in front of the blue door beside the foot of the bed.",
+        "guide": "Walk around the foot of the bed toward the door with no chair."
+      },
+      {
+        "position": [
+          2.6059439182281494,
+          0.17669875919818878,
+          1.570647120475769
+        ],
+        "instruction": "Go to the wooden chair blocking the blue door.",
+        "guide": "Turn toward the chair in front of the door."
+      }
+    ]
+  },
+  {
+    "scene": "van-gogh-room",
+    "pair": "van-gogh-room-2",
+    "radius": 0.75,
+    "start": [
+      3.3282675743103027,
+      0.17669875919818878,
+      0.7960220575332642
+    ],
+    "yaw_deg": 90,
+    "targets": [
+      {
+        "position": [
+          2.5416862964630127,
+          0.17669875919818878,
+          -1.383863925933838
+        ],
+        "instruction": "Stop in front of the blue door beside the foot of the bed.",
+        "guide": "Walk around the foot of the bed toward the wall with paintings."
+      },
+      {
+        "position": [
+          0.9617370367050171,
+          0.17669875919818878,
+          0.34135863184928894
+        ],
+        "instruction": "Go to the open window beside the bed.",
+        "guide": "Walk toward the pillows beside the water jug table."
+      }
+    ]
+  },
+  {
+    "scene": "van-gogh-room",
+    "pair": "van-gogh-room-3",
+    "radius": 0.75,
+    "start": [
+      4.214405536651611,
+      0.17669875919818878,
+      -1.390257716178894
+    ],
+    "yaw_deg": 135,
+    "targets": [
+      {
+        "position": [
+          2.6059439182281494,
+          0.17669875919818878,
+          1.570647120475769
+        ],
+        "instruction": "Go to the wooden chair blocking the blue door.",
+        "guide": "Walk past the foot of the bed toward the chair by the door."
+      },
+      {
+        "position": [
+          0.9617370367050171,
+          0.17669875919818878,
+          0.34135863184928894
+        ],
+        "instruction": "Go to the open window beside the bed.",
+        "guide": "Go along the bed toward the pillows."
+      }
+    ]
+  },
+  {
+    "scene": "van-gogh-room",
+    "pair": "van-gogh-room-4",
+    "radius": 0.75,
+    "start": [
+      4.10758638381958,
+      0.17669875919818878,
+      1.450171947479248
+    ],
+    "yaw_deg": 45,
+    "targets": [
+      {
+        "position": [
+          2.5416862964630127,
+          0.17669875919818878,
+          -1.383863925933838
+        ],
+        "instruction": "Stop in front of the blue door beside the foot of the bed.",
+        "guide": "Go toward the door next to the wall with the portraits."
+      },
+      {
+        "position": [
+          1.7459462881088257,
+          0.17669875919818878,
+          1.114670753479004
+        ],
+        "instruction": "Go to the little table with the water jug.",
+        "guide": "Pass the foot of the bed and head toward the water jug."
+      }
+    ]
+  }
+]
