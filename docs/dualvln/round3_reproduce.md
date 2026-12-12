@@ -18,6 +18,12 @@ python -m scripts.eval.plan_route --model "$MODEL" \
   --adapter "$R3/full.pt" --outline-adapter "$R3/outline.pt"
 ```
 
+服务器用两份真实权重得到以下标准输出。起点只有一张图，逐步模型还没有收到前一段的 STOP。
+
+```json
+{"decision": "NEXT Leave the room.", "outline": ["Leave the room.", "Turn left and stop at the bathroom entrance."]}
+```
+
 [单次预测入口](../../scripts/eval/plan_route.py)只需图像和英文指令，无需安装模拟器。使用训练场景照片和另写的指令演示接口，不能当作泛化结果。输出 JSON 的 `decision` 是当前一步，`outline` 是从起点一次性生成的候选清单。只传一个适配器即可只执行对应的任务。要看执行后的重规划，使用新观测，去掉 `--outline-adapter`，传入 `--history attempts.json`，内容例如 `[{"step":"Leave the room.","outcome":"stop"}]`。最多八个已结束的局部尝试，允许 `stop`、`blocked` 和 `step_timeout`。这个入口只生成文字。
 
 ## 运行环境与数据

@@ -88,6 +88,60 @@
       "long": false,
       "diagnostics": false,
       "uid_sha256": "b4f2b937e473cf14f9a8813a4148eaa68e1bd455c8d38823c8b232c438a2329a"
+    },
+    "ce_answer": {
+      "reference": "direct",
+      "arms": {
+        "direct": "ce_answer/direct",
+        "lora": "ce_answer/lora",
+        "sentence": "ce_answer/sentence"
+      },
+      "scenes": 11,
+      "episodes": 66,
+      "limit": 6,
+      "split": "val_unseen",
+      "uid_sha256": "b4f2b937e473cf14f9a8813a4148eaa68e1bd455c8d38823c8b232c438a2329a",
+      "long": true,
+      "stops": true
+    },
+    "ce_order": {
+      "reference": "direct",
+      "arms": {
+        "direct": "ce_main/direct",
+        "answer": "ce_answer/direct"
+      },
+      "scenes": 11,
+      "episodes": 66,
+      "limit": 6,
+      "split": "val_unseen",
+      "uid_sha256": "b4f2b937e473cf14f9a8813a4148eaa68e1bd455c8d38823c8b232c438a2329a",
+      "long": true
+    },
+    "ce_order_lora": {
+      "reference": "lora",
+      "arms": {
+        "lora": "ce_main/lora",
+        "answer_lora": "ce_answer/lora"
+      },
+      "scenes": 11,
+      "episodes": 66,
+      "limit": 6,
+      "split": "val_unseen",
+      "uid_sha256": "b4f2b937e473cf14f9a8813a4148eaa68e1bd455c8d38823c8b232c438a2329a",
+      "long": true
+    },
+    "ce_order_sentence": {
+      "reference": "sentence",
+      "arms": {
+        "sentence": "ce_main/sentence",
+        "answer_sentence": "ce_answer/sentence"
+      },
+      "scenes": 11,
+      "episodes": 66,
+      "limit": 6,
+      "split": "val_unseen",
+      "uid_sha256": "b4f2b937e473cf14f9a8813a4148eaa68e1bd455c8d38823c8b232c438a2329a",
+      "long": false
     }
   }
 }
