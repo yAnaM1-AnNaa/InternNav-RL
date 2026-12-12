@@ -120,6 +120,35 @@ def test_pairs_start_together_and_swap_targets():
         summarize(dict(test={left.uid: rows[left.uid]}))
 
 
+def test_distance_subgroup_does_not_mask_missing_pairs():
+    a = {'a/0': record(sample(scene='a', goal=10.), 0), 'b/0': record(sample(scene='b'), 0)}
+    result = summarize(dict(base=a), expected_scenes=2, min_start_m=10.)
+    assert (result['total_episodes'], result['episodes'], result['scenes']) == (2, 1, 1)
+    with pytest.raises(ValueError, match='Unpaired'):
+        summarize(dict(base=a, subset={'a/0': a['a/0']}), min_start_m=10.)
+    with pytest.raises(ValueError):
+        summarize(dict(base=a), min_start_m=float('nan'))
+
+
+def test_metric_language_is_blind_and_bounded():
+    from scripts.eval.metric_language import MetricLanguage, fit, read_commands
+    text = 'Pass the doors on your right for 2.5 meters. Then turn slightly left and go 1 m.'
+    assert read_commands(text) == ['move_forward']*10 + ['turn_left'] + ['move_forward']*4
+    assert read_commands('Make a sharp right turn.') == ['turn_right']*10
+    assert read_commands('Walk the 2-meter stretch.') == ['move_forward']*8
+    assert len(read_commands('Walk 9999 meters.')) == 120
+    assert read_commands(text, False) == ['move_forward']*14
+    policy = MetricLanguage(True)
+    policy.reset(text, 42)
+    assert not policy.needs_rgb
+    for i in range(4):
+        cmd, _ = policy.act(Observation(None, (), i, i > 0, 0), None)
+        assert cmd == ('blocked' if i == 3 else 'move_forward')
+    data = [dict(instruction=dict(instruction_text='Then turn right.'),
+                 reference_path=[[0, 0, 0], [0, 0, -1], [1, 0, -1]])]
+    assert fit(data)['ordinary']['ticks'] == 6
+
+
 def test_routes_are_deduplicated_before_ranking(tmp_path):
     file = tmp_path / 'v.json.gz'
     base = dict(scene_id='mp3d/room/room.glb', start_position=[0, 0, 0], start_rotation=[0, 0, 0, 1],

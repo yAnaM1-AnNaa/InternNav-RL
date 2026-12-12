@@ -47,8 +47,11 @@ def config(args, budget):
 
 def bind_policies(args):
     from scripts.eval.interactive_policy import Hierarchy, Navigation, Straight, load_agent
+    from scripts.eval.metric_language import MetricLanguage
 
     controls = {'stationary': Straight(0), 'forward': Straight(20)}
+    if args.dataset == 'gs':
+        controls.update(meters=MetricLanguage(False), metric_text=MetricLanguage(True))
     if not set(args.arms) - controls.keys():
         return controls
     if not args.model:

@@ -123,7 +123,7 @@ def pair_counts(records):
     return dict(counts)
 
 
-def summarize(arms, *, expected_scenes=None, seed=42, draws=10000):
+def summarize(arms, *, expected_scenes=None, seed=42, draws=10000, min_start_m=0.):
     if not arms or not min(map(len, arms.values())) or draws < 1:
         raise ValueError('Need nonempty data and positive resampling count')
     reference = next(iter(arms))
@@ -141,7 +141,13 @@ def summarize(arms, *, expected_scenes=None, seed=42, draws=10000):
                         for k in ('budget', 'manifest', 'dataset', 'protocol', 'keep_near')) or
                     not math.isclose(r['distances'][0], ref['distances'][0], abs_tol=1e-4)):
                 raise ValueError(f'Different episode at {name}/{uid}')
-    ids = sorted(baseline)
+    if not 0 <= min_start_m < math.inf:
+        raise ValueError('Distance threshold must be finite and nonnegative')
+    # Select using a common initial condition, only after validating every paired record.
+    ids = sorted(k for k, v in baseline.items() if v['distances'][0] >= min_start_m)
+    if not ids:
+        raise ValueError('No task at the requested initial distance')
+    scenes = sorted({baseline[k]['task']['scene'] for k in ids})
     columns = list(metrics(baseline[ids[0]]))
     scene_ids = np.array([baseline[k]['task']['scene'] for k in ids])
     indices = np.random.default_rng(seed).integers(0, len(scenes), (draws, len(scenes)))
@@ -149,7 +155,8 @@ def summarize(arms, *, expected_scenes=None, seed=42, draws=10000):
     def named(items):
         return dict(zip(columns, items.tolist()))
 
-    output = dict(reference=reference, episodes=len(ids), scenes=len(scenes), scene_sizes=dict(Counter(scene_ids)),
+    output = dict(reference=reference, min_start_m=min_start_m, total_episodes=len(baseline),
+                  episodes=len(ids), scenes=len(scenes), scene_sizes=dict(Counter(scene_ids)),
                   bootstrap=dict(seed=seed, draws=draws, unit='scene'), arms={}, paired={})
     for name, records in arms.items():
         rows = [records[k] for k in ids]
@@ -184,6 +191,7 @@ def main():
     parser.add_argument('--limit', type=int)
     parser.add_argument('--seed', type=int, default=42)
     parser.add_argument('--draws', type=int, default=10000)
+    parser.add_argument('--min-start-m', type=float, default=0.)
     args = parser.parse_args()
     if args.skip < 0 or (args.limit is not None and args.limit <= args.skip):
         parser.error('Invalid rank range')
@@ -193,7 +201,7 @@ def main():
         if not name or not folder or name in arms:
             parser.error('Specify distinct names and folders as name=folder')
         arms[name] = read_arm(Path(folder), skip=args.skip, limit=args.limit)
-    result = summarize(arms, expected_scenes=args.scenes, seed=args.seed, draws=args.draws)
+    result = summarize(arms, expected_scenes=args.scenes, seed=args.seed, draws=args.draws, min_start_m=args.min_start_m)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False)+'\n', encoding='utf8')
     print('episodes', result['episodes'], 'scenes', result['scenes'])
