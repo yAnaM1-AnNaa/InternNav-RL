@@ -94,6 +94,19 @@ def check(browser, root, size, tag):
     exports.append(same_output(page, planner, force='context'))
     if page.locator('#match').inner_text() != '81.76%':
         raise ValueError('Benchmark did not update for context weights')
+    if page.locator('#mode option[value=action]').count():
+        active = root/'action_lora/action.pt'
+        planner['action'] = (ContextOutline(active), digest(active))
+        page.locator('#mode').select_option('action')
+        exports.append(same_output(page, planner, force='action'))
+        if page.locator('#match').inner_text() != '43.71%' or '行动' not in page.locator('#metric').inner_text():
+            raise ValueError('Wrong action benchmark')
+        no_overflow(page)
+        page.screenshot(path=folder/f'segmenter_{tag}_action.png')
+        page.locator('#mode').select_option('context')
+        exports.append(same_output(page, planner, force='context'))
+        if page.locator('#match').inner_text() != '81.76%':
+            raise ValueError('Original mode changed after applying the adapter')
     page.locator('#mode').select_option('augment')
     source = page.locator('#source')
     source.fill('Walk through the dark arch. Turn right and stop near the sink.')

@@ -63,7 +63,7 @@ footer{padding:22px 0 34px;font-size:12px;color:var(--soft);flex-wrap:wrap}code{
 <main>
 <div class="hero"><div><div class="eyebrow">ROUTE SEGMENTATION</div><h1>一句指令，分几步走？</h1>
 <p class="muted">试试英文导航指令。模型读取上下文，保留原文，选出最多 5 个切点。</p></div>
-<div class="stat"><strong id="match">—</strong><span>预留原文的完整切分匹配率</span></div></div>
+<div class="stat"><strong id="match">—</strong><span id="metric">预留原文的完整切分匹配率</span></div></div>
 <div id="banner" role="alert"></div>
 <div class="grid">
 <section class="card"><div class="head"><h2><span class="seq">01</span><label for="source">英文指令</label></h2><span id="count"></span></div>
@@ -116,13 +116,19 @@ const networks={}, checkpoints={};
 function choose() {
   active=bundle.robust?$("mode").value:"context";
   network=networks[active];
-  $("chosen").textContent=active==="context"?"适合句读完整的文本":"适合日常输入";
+  $("chosen").textContent=active==="action"?"按专家演示的行动步骤切分，建议保留标点":active==="context"?"适合标点完整的文本":"适合日常输入";
+  $("metric").textContent=active==="action"?"G3 录像的行动切分匹配率 · 路线等权":"预留原文的完整切分匹配率";
   const stats=checkpoints[active].stats;
   const count=n=>n.toLocaleString("en-US");
-  $("match").textContent=(100*stats.correct/stats.total).toFixed(2)+"%";
-  $("explanation").textContent=bundle.states.length+" 个双向 GRU 的概率取平均，默认阈值 "+network.threshold.toFixed(2)
-    +"。在 R2R val_unseen 的 "+count(stats.routes)+" 条预留路线、"+count(stats.total)+" 个说法中，有 "+count(stats.correct)
-    +" 条与 FGR2R 算法参考边界全部吻合。这里展示默认阈值下的结果，只衡量文本切分，无法衡量是否走到目的地。";
+  if (active!=="action") {
+    $("match").textContent=(100*stats.correct/stats.total).toFixed(2)+"%";
+    $("explanation").textContent=bundle.states.length+" 个双向 GRU 的概率取平均，默认阈值 "+network.threshold.toFixed(2)
+      +"。在 R2R val_unseen 的 "+count(stats.routes)+" 条预留路线、"+count(stats.total)+" 个说法中，有 "+count(stats.correct)
+      +" 条与 FGR2R 算法参考边界全部吻合。这里展示默认阈值下的结果，只衡量文本切分，无法衡量是否走到目的地。";
+  } else {
+    $("match").textContent=(100*stats.g3.rate).toFixed(2)+"%";
+    $("explanation").textContent="行动 LoRA 从文字预测专家演示中的步骤边界。每条指令的全部边界都吻合才算命中。G2 有 "+stats.g2.routes+" 条路线，先逐路线计算命中率，平均为 "+(100*stats.g2.rate).toFixed(2)+"%，逐条命中 "+stats.g2.correct+"/"+stats.g2.total+"。G3 有 "+stats.g3.routes+" 条路线，逐条命中 "+stats.g3.correct+"/"+stats.g3.total+"。页首显示 G3 在默认阈值下的路线平均命中率。此项没有测导航成功率。需要通用子句时请切回原文模型。";
+  }
   const sha=checkpoints[active].sha256;
   $("hash").textContent="SHA-256 "+sha.slice(0,16)+"…";
   $("hash").title=sha;
@@ -212,7 +218,10 @@ function changed(now=false) {
   if(now) infer(); else timer=setTimeout(infer,130);
 }
 $("source").addEventListener("input",()=>changed());
-$("mode").addEventListener("change",()=>changed(true));
+$("mode").addEventListener("change",()=>{
+  $("threshold").value=networks[$("mode").value].threshold;
+  changed(true);
+});
 window.matchMedia("(min-width:841px)").addEventListener("change",()=>{if(record&&result)probabilities();});
 $("threshold").addEventListener("input",draw);
 $("reset").onclick=()=>{$("threshold").value=network.threshold;draw();};
@@ -246,6 +255,10 @@ try {
   checkpoints.context=bundle;network=networks.context=makeSegmenter(bundle);
   if (bundle.robust) {
     checkpoints.augment=bundle.robust;networks.augment=makeSegmenter(bundle.robust);
+    if(bundle.action) {
+      checkpoints.action=bundle.action;networks.action=makeSegmenter({...bundle, threshold:bundle.action.threshold, delta:bundle.action});
+      $("mode").add(new Option("行动 LoRA","action"));
+    }
     $("method").hidden=false; $("mode").value="augment";
     samples.splice(1,0,["无句读",samples[0][1].replace(/[.,;!?]/g," ").toLowerCase().replace(/ +/g," ").trim()]);
     $("calibrationHelp").hidden=false;
@@ -253,7 +266,7 @@ try {
     const count=n=>n.toLocaleString("en-US");
     $("riskNote").textContent="格式增强模型在默认阈值下，估计整条切分吻合参考且通过格式检查的概率。4,173 条公开测试原文中有 "+count(summary.clean.count)+" 条达到 90% 门槛，其中 "+count(summary.clean.usable)+" 条通过两项检查。转为小写并去掉句读后，达到门槛的有 "+count(summary.plain.count)+" 条，其中 "+count(summary.plain.usable)+" 条通过。";
   }
-  $("threshold").value=network.threshold;
+  choose();$("threshold").value=network.threshold;
   samples.forEach(([name,txt])=>{
     const b=make("button",name);b.type="button";b.onclick=()=>{$("source").value=txt;changed(true);};$("pick").append(b);
   });

@@ -16,6 +16,38 @@ function makeSegmenter(bundle) {
   const models = bundle.states.map(state =>
     Object.fromEntries(Object.entries(state).map(([key, values]) => [key, unpack(values)])));
 
+  // Each call owns freshly unpacked weights. Merge only the five low-rank updates and the last classifier.
+  const delta = bundle.delta;
+  if (delta) {
+    if (bundle.sha256!==delta.base || delta.rank!==4 || delta.scale!==2 || delta.updates.length!==models.length) {
+      throw new Error("行动权重与原文模型不匹配");
+    }
+    for (const [index, model] of models.entries()) {
+      const updates=delta.updates[index];
+      const layers=[
+        ["encoder.weight_ih_l0",97,192], ["encoder.weight_hh_l0",64,192],
+        ["encoder.weight_ih_l0_reverse",97,192], ["encoder.weight_hh_l0_reverse",64,192],
+        ["output.0.weight",128,64]
+      ];
+      for(const [key,inputs,outputs] of layers){
+        const a=unpack(updates[key].A), b=unpack(updates[key].B), w=model[key];
+        if(a.length!==inputs*delta.rank || b.length!==delta.rank*outputs || w.length!==inputs*outputs) {
+          throw new Error("行动权重维度不匹配");
+        }
+        for(let j=0;j<outputs;j++) for(let i=0;i<inputs;i++){
+          let value=0;
+          for(let k=0;k<delta.rank;k++) value=Math.fround(value+a[i*delta.rank+k]*b[k*outputs+j]);
+          w[j*inputs+i]+=delta.scale*value;
+        }
+      }
+      for(const key of ["output.3.weight","output.3.bias"]){
+        const value=unpack(updates[key]);
+        if(value.length!==model[key].length)throw new Error("输出层维度不匹配");
+        model[key]=value;
+      }
+    }
+  }
+
   function tokenize(text) {
     if (typeof text !== "string" || !text.trim()) throw new Error("先输入一条英文导航指令");
     if (text.length > 1000) throw new Error("指令超过 1,000 个字符");

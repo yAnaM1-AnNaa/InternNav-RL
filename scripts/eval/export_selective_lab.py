@@ -89,7 +89,7 @@ def verify(root, bundle, panel, style, method):
     return stats
 
 
-def export(root, destination):
+def export(root, destination, action_data=None):
     torch.set_num_threads(1)
     bundle = bundle_pair(root)
     results = dict(engine=digest(ENGINE), card=bundle['calibration']['sha256'], panels={})
@@ -98,6 +98,15 @@ def export(root, destination):
             key = panel+'_'+style+'_'+method
             results['panels'][key] = verify(root, bundle, panel, style, method)
             print('PARITY', key, results['panels'][key], flush=True)
+    if action_data is not None:
+        from scripts.eval.export_action_lab import bundle_action, verify_action
+
+        adapter = bundle_action(root, bundle)
+        for panel in ('g2', 'g3', 'held'):
+            item = verify_action(root, action_data, bundle, adapter, panel)
+            results['panels'][panel+'_action'] = item
+            print('ACTION', panel, item, flush=True)
+        bundle['action'] = adapter
     render(bundle, destination)
     results.update(html_sha256=digest(destination), bytes=destination.stat().st_size)
     write_record(destination.with_suffix('.parity.json'), results)
@@ -108,5 +117,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--action-data', type=Path, help='Include the optional action LoRA with parity checks')
     args = parser.parse_args()
-    export(args.root, args.output)
+    export(args.root, args.output, args.action_data)
