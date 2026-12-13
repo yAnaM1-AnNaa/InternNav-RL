@@ -22,6 +22,23 @@ def coverage(poses, chosen):
     return ((d2 <= 1.+1e-10) & (yaw <= np.pi/4+1e-10)).any(axis=1)
 
 
+def age_recall(poses, past, upright, age):
+    """Require an eligible origin AND an eligible retrieved frame for each old pose."""
+    t = len(poses)
+    if not 1 <= age <= t:
+        raise ValueError('Expected an eligible age')
+    end = t-age+1
+    old = [i for i in past if 0 <= i < end]
+    normal = [i for i in upright if 0 <= i < end]
+    quantities = dict(selected=len(old), available=float(bool(old)),
+                      any=float(coverage(poses, past)[:end].mean()),
+                      matched=float(coverage(poses, old)[:end].mean()),
+                      upright=float(coverage(poses, normal)[:end].mean()))
+    if quantities['any'] < quantities['matched'] or quantities['matched'] < quantities['upright']:
+        raise ValueError('Impossible age-coverage ordering')
+    return {f'age{age}_{k}': v for k, v in quantities.items()}
+
+
 def inspect(record):
     mode = record['arm']
     rows = inspect_history(record, 5, bounded=mode == 'bounded')
@@ -52,6 +69,9 @@ def inspect(record):
             if index >= 32:
                 metrics.update(old_hit=float(min(past) <= index-32),
                                old_coverage=float(all_poses[:index-31].mean()))
+                metrics.update(age_recall(poses[:index], past, upright, 32))
+            if index >= 64:
+                metrics.update(age_recall(poses[:index], past, upright, 64))
         result[index] = dict(keys=keys, text=[q['reply'], *q.get('down_replies', [])], metrics=metrics)
     return result
 

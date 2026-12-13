@@ -68,3 +68,13 @@ def test_no_future_pose_and_image():
     pixels[67:] = 255
     longer, _ = retrieve(pixels, poses, 'clean')
     assert short == longer[:len(short)]
+
+
+def test_age_on_actual_queries_excludes_young_and_tilted():
+    from scripts.eval.analyze_visual_history import age_recall
+    poses = np.zeros((70, 3))
+    early = age_recall(poses, [6, 69], [69], 64)
+    assert early['age64_selected'] == 1 and early['age64_available'] == 1.
+    assert early['age64_matched'] == 1. and early['age64_upright'] == 0.
+    late = age_recall(poses, [7, 69], [69], 64)
+    assert late['age64_matched'] == 0. and late['age64_any'] == 1.
