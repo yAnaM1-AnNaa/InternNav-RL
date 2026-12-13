@@ -48,3 +48,52 @@ def test_probabilities_are_ranked_before_capping():
     for p in (float('nan'), 1.001, -.5):
         with pytest.raises(ValueError):
             decode([p], .5)
+
+
+def test_masked_loss_is_per_valid_gap():
+    from scripts.train.fit_context_boundaries import batch_loss, dataset, targets
+    x = [{'goal': text, 'splits': [2] if i == 0 else []} for i, text in enumerate(TEXTS)]
+    tables = build_vocab(TEXTS)
+    rows = dataset(x, tables)
+    model = GapTagger(tables, 'local')
+    for p in model.parameters():
+        torch.nn.init.zeros_(p)
+    loss, gaps, _ = batch_loss(model, rows)
+    assert gaps == sum(len(words(t))-1 for t in TEXTS)
+    assert (loss/gaps).item() == pytest.approx(0.69314718)
+    with pytest.raises(ValueError):
+        targets(3, [2, 1])
+    with pytest.raises(ValueError):
+        targets(3, [3])
+
+
+def test_threshold_selection_and_per_gap_log_loss():
+    import math
+    from scripts.train.fit_context_boundaries import calibration, metrics, tune
+    labels = [[1], [], []]
+    probs = [[.9, .4], [.1], []]
+    assert tune(labels, probs)['chosen']['threshold'] == .5
+    assert metrics(labels, probs, .4)['correct'] == 2
+    results = calibration(labels, probs)
+    assert results['gaps'] == 3
+    assert results['bce_clipped'] == pytest.approx(-math.log(.9*.6*.9)/3)
+    assert results['brier'] == pytest.approx(.06)
+
+
+def test_small_taggers_select_reload_and_resume(tmp_path):
+    from argparse import Namespace
+    from scripts.train.fit_context_boundaries import train_models
+    args = Namespace(models=['context', 'local'], seeds=[42, 314], epochs=2, batch_size=3, lr=.003,
+                     output=tmp_path, resume=True)
+
+    def sample(loc):
+        return [dict(key=(loc, str(i), '0'), goal=t, splits=[2] if i == 0 else []) for i, t in enumerate(TEXTS)]
+
+    result = train_models(sample('A'), sample('B'), args)
+    for name, item in result['models'].items():
+        assert item['development']['chosen']['n'] == 3
+        assert all(1 <= r['selected'] <= 2 for r in item['runs'])
+        assert ContextSegmenter.load(tmp_path / (name+'.pt'))(TEXTS[1])['cuts'] == []
+    assert train_models(sample('A'), sample('B'), args) == result
+    with pytest.raises(ValueError):
+        train_models(sample('C'), sample('B'), args)
