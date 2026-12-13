@@ -14,7 +14,7 @@ from scripts.eval.interactive_vln import World, run_episode
 from scripts.eval.route_panel import check_row, read_panel, write_once
 from scripts.eval.run_interactive import bind_policies, config, fingerprint, save_frame, write_record
 
-MODES = ('bounded', 'coverage_start', 'coverage')
+MODES = ('bounded', 'coverage_start', 'coverage', 'coverage_refine', 'coverage_age', 'coverage_guard')
 SWITCH = 'INTERNVL_VISUAL_HISTORY_MODE'
 FEATURES = dict(ATTN_IMPLEMENTATION='sdpa', VECTORIZED_VISION='1', S1_FAST_PATH='1', S1_RGB_GRAPH='1',
                 S1_CUDA_GRAPH='1', S1_EULER_STEPS='4', S1_NOISE='shared', PREPROCESS_CACHE='1',
@@ -44,8 +44,11 @@ def verify_bank(bank, mode):
         raise RuntimeError('Unbounded history')
     if mode == 'bounded' and landmarks is None:
         return
-    if (mode in ('coverage', 'coverage_start') and landmarks is not None and landmarks.coverage
-            and landmarks.keep_start == (mode == 'coverage_start')):
+    if (mode in MODES[1:] and landmarks is not None and landmarks.coverage
+            and landmarks.keep_start == (mode != 'coverage')
+            and landmarks.refine == (mode in ('coverage_refine', 'coverage_age', 'coverage_guard'))
+            and landmarks.match_age == (mode in ('coverage_age', 'coverage_guard'))
+            and landmarks.guard == (mode == 'coverage_guard')):
         return
     raise RuntimeError('Requested visual history was not active')
 

@@ -37,10 +37,13 @@ def test_panel_orders_all_phrasings_with_dense_ranks():
 
 def test_visual_history_modes_are_isolated(monkeypatch):
     monkeypatch.setenv(SWITCH, 'landmark')
-    for mode in ('bounded', 'coverage', 'coverage_start'):
+    for mode in ('bounded', 'coverage', 'coverage_start', 'coverage_refine', 'coverage_age', 'coverage_guard'):
         with history(mode):
             bank = VisualHistory()
             verify_bank(bank, mode)
+            if mode != 'coverage_start':
+                with pytest.raises(RuntimeError):
+                    verify_bank(bank, 'coverage_start')
             with pytest.raises(RuntimeError):
                 verify_bank(bank, 'bounded' if mode != 'bounded' else 'coverage')
     assert os.environ[SWITCH] == 'landmark'
