@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 
 from internnav.model.utils.early_stop import StopBeforeQuery
+from internnav.model.utils.joint_stop import JointStop
 from scripts.eval.interactive_vln import Episode, World, run_episode
 from scripts.eval.run_interactive import fingerprint, write_record
 from scripts.eval.score_early_stop import POLICY
@@ -40,10 +41,10 @@ def movement_difference(left, right):
     return float(np.max(np.abs(np.array(left)-np.array(right))))
 
 
-def compare(source, expected, actual, cut, reads):
+def compare(source, expected, actual, cut, reads, method='history_gain'):
     length = len(source['events']) if cut is None else cut
     if (source['uid'] != expected['uid'] or source['uid'] != actual['uid']
-            or cut != expected['cuts']['history_gain'] or reads != length):
+            or cut != expected['cuts'][method] or reads != length):
         raise ValueError('Decision differs from prefix estimate')
     actions = [e['action'] for e in source['events'][:length]]
     if cut is not None:
@@ -53,7 +54,7 @@ def compare(source, expected, actual, cut, reads):
     n = len(source['positions']) if cut is None else cut+1
     a = movement_difference(source['positions'][:n], actual['positions'])
     b = movement_difference(source['distances'][:n], actual['distances'])
-    delta = max(abs(actual['stats'][k]-expected['scores']['history_gain'][k]) for k in STATE_FIELDS)
+    delta = max(abs(actual['stats'][k]-expected['scores'][method][k]) for k in STATE_FIELDS)
     if max(a, b, delta) > 1.e-5:
         raise ValueError(f'Simulator replay changed by {a}, {b}, {delta} at {actual["uid"]}')
     return dict(uid=actual['uid'], cut=cut, reads=reads, decisions=len(actions), position_error=a,
@@ -61,8 +62,10 @@ def compare(source, expected, actual, cut, reads):
                 status=actual['stats']['status'])
 
 
-def replay(world, command_list, task, seed, card):
+def replay(world, command_list, task, seed, card, *, joint=False):
     agent = StopBeforeQuery(Tape(command_list), card)
+    if joint:
+        agent = JointStop(agent)
     actual = run_episode(world, task, agent, seed=seed, budget=120)
     return actual, agent.cut, agent.base.read
 
@@ -73,14 +76,17 @@ def verify(args):
     if fingerprint(model) != POLICY:
         raise ValueError('Wrong STOP controller')
     card = json.loads(model.read_bytes())
-    source = root/'scores'/f'early_stop_held_{args.through}'
+    label = 'joint' if args.joint else 'early_stop'
+    method = 'joint' if args.joint else 'history_gain'
+    source = root/'scores'/f'{label}_held_{args.through}'
     summary = json.loads((source/'summary.json').read_bytes())
     arms, _, hashes = load_run(root/'nav/held', panel_file(root/'protocol/panels', 'held'),
                                args.archive/'raw/val_unseen.json.gz', through=args.through)
     if hashes != summary['sha256'] or POLICY != summary['policy']:
         raise ValueError('Prefix identities differ')
-    output = root/'scores'/f'replay_held_{args.through}'
-    cache = root/'early_stop/replay'
+    folder = 'joint_replay' if args.joint else 'replay'
+    output = root/'scores'/f'{folder}_held_{args.through}'
+    cache = root/'early_stop'/folder
     queues = defaultdict(list)
     for mode, records in arms.items():
         items = source/(mode+'.json')
@@ -104,8 +110,15 @@ def verify(args):
                 else:
                     task = Episode(**original['task'])
                     commands = [e['action'] for e in original['events']]
-                    actual, i, n = replay(world, commands, task, original['config']['seed'], card)
-                row = compare(original, estimate, actual, i, n)
+                    actual, i, n = replay(world, commands, task, original['config']['seed'], card,
+                                          joint=args.joint)
+                row = compare(original, estimate, actual, i, n, method)
+                if args.joint and i is not None:
+                    info = actual['events'][i]['info']['early_stop']
+                    fired = 'both' if info['history_stop'] and info['spin_stop'] else (
+                        'history_gain' if info['history_stop'] else 'spin')
+                    if fired != estimate['first']:
+                        raise ValueError('Different gate triggered first')
                 if not storage.exists():
                     write_once(storage, dict(identity=meta, actual=actual, index=i, requests=n))
                 rows[mode].append(dict(row, digest=fingerprint(storage)))
@@ -130,4 +143,5 @@ if __name__ == '__main__':
     for name in ('root', 'archive', 'maps', 'sim-python'):
         parser.add_argument('--'+name, type=Path, required=True)
     parser.add_argument('--through', type=int, choices=(1, 2, 3), required=True)
+    parser.add_argument('--joint', action='store_true')
     verify(parser.parse_args())
