@@ -1,6 +1,8 @@
-# DualVLN 下一轮 24 小时实验手册
+# DualVLN 第四轮 24 小时实验手册
 
-本页是待执行方案。没有启动新一轮训练或导航评测。[已完成的闭环工作](closed_loop_results.md) · [子任务和 LoRA](subtask_results.md) · [记忆与轨迹](memory_and_motion.md) · [复现步骤](round3_reproduce.md)
+本页记录启动前的方案，保留当时的命令与预算示例。第四轮于北京时间 12 月 13 日 11:56 启动。执行后的指标与复核以[第四轮研究协议](round4_protocol.md)、[闭环和停车](round4_navigation_results.md)、[切分基准](round4_text_results.md)、[损失分解](round4_loss_partition.md)、[录像和轨迹](round4_recorded_results.md)与[复现命令](round4_reproduce.md)为准。
+
+第三轮记录见[已完成的闭环工作](closed_loop_results.md) · [子任务和 LoRA](subtask_results.md) · [记忆与轨迹](memory_and_motion.md) · [复现步骤](round3_reproduce.md)
 
 ## 在服务器上工作
 

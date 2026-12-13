@@ -16,6 +16,16 @@ python scripts/eval/check_panel_tables.py --csv-only results/dualvln/round4/tabl
 
 成功率、曾到达、SPL、nDTW、sDTW、明确停在 1 m 内、到过却未成功、误停、受阻、超时均用小数。终点距离和行走距离单位为米。`moves` 只计实际发出的平移与旋转命令。`s2` 包含俯视追加问答，`elapsed_s` 单位为秒。只有执行 STOP 且最终测地距离严格小于 3 m 才按成功计算。nDTW 使用密集参考、相邻重复位置去重的智能体轨迹、三维欧氏代价、精确动态规划和 3 m 归一化。
 
+## 只复核已导出的 N1 损失与整句成绩
+
+```bash
+python scripts/eval/check_outline_tables.py --tables results/dualvln/round4/tables/outlines
+```
+
+这项复核也只依赖 Python 和 NumPy。`instructions.csv` 以指令与模型为键，保存 token 数、各组 NLL 总和、正确 token 数、失败类别和解码指标。预留 1,332 条按同一路线的三条合并，1,284 条具备可编码的教师答案。排除原因分别是段数超限和执行格式拒绝。分界取非末段结束引号所在 token，EOS 独立计算，剩余的 token 归为另一组。见[分组定义](round4_loss_partition.md)。
+
+`metrics.csv` 中的 `count` 表示对应分母。`delta` 与区间相对此前 LoRA。`contribution_to_total_ce` 表示该组的 NLL 总量变化除以全部 44,380 个 token。三组贡献相加应等于每 token 的总 CE 变化。`outcomes.csv` 列出全部生成的互斥成败类别，`lower_loss_lost` 只看教师损失降低但整句由对转错的指令。脚本检查面板、排除原因和原始分母的指纹，再从逐例数值重新计算成对区间和汇总。CSV 本身不包含指令、模型权重、原始 token 或图片，所以该模式能复算统计量，无法独立核对原始预测内容。
+
 ## 具备原始文件时
 
 本次使用一张 RTX 5090 D。主环境为 Python 3.12.3、PyTorch 2.12.1+cu130、Transformers 4.51.0、NumPy 2.5.5、Pillow 12.2.0、SciPy 1.18.1 和 Matplotlib 3.11.0。另有隔离的 Habitat-Sim 工作进程和 Habitat-Lab 环境。数据沿用[第三轮复现说明](round3_reproduce.md)。既有场景、特征和权重需要各自的授权。语料标签来源为 [FGR2R](https://github.com/YicongHong/Fine-Grained-R2R#data)，密集参考来自 [VLN-CE](https://github.com/jacobkrantz/VLN-CE)。预处理与原始任务在评分前逐条核对。
@@ -155,9 +165,54 @@ python -u -m scripts.train.fit_language_outlines --model "$MODEL" --data "$R4/la
 
 固定灰图训练仍需视觉基座生成一次图像嵌入。不得把这项当作只有文本编码器的成本。若在此模型上做候选排序，按[候选排序协议](round4_reranking.md)独立选择权重。
 
+### 多种子、开发集组合与候选排序
+
+确保两个种子的 4 轮真实图像训练、灰图训练均已结束。组合和重排使用本轮代码。在两个单项训练都已完成的空白汇总目录下，运行下面的片段。`mix` 的选择函数只有开发划分入口。`predict_clauses` 使用上文函数。重复跑生成会检查并复用已存记录。
+
+```bash
+python -m scripts.train.mix_clause_lora --model "$MODEL" --train "$R4/train" \
+  --dev "$ROOT/data/g2/dev.full.jsonl" --clauses "$ROOT/data/iros/FGR2R_train.json" \
+  --reference "$R3/source_outline.pt" --output "$R4/mix"
+gray_epoch=$(python -c 'import sys,json;print(json.load(open(sys.argv[1]))["selected"])' "$R4/train/gray42/metrics.json")
+mixed=$(python -c 'import sys,json;print(json.load(open(sys.argv[1]))["selected"])' "$R4/mix/summary.json")
+tags=(seed42_e2 seed42_e3 seed42_e1 seed42_e4 seed314_e2 "gray42_e$gray_epoch")
+adapters=()
+for tag in "${tags[@]}"; do
+  p="$R4/train/${tag%_e*}/epoch${tag##*_e}.pt"
+  predict_clauses "$tag" "$p"
+  adapters+=("$tag=$p")
+done
+case "$mixed" in
+  reference|seed42_e2|seed314_e2) ;;
+  *) tags+=(mix_dev)
+     predict_clauses mix_dev "$R4/mix/selected.pt"
+     adapters+=("mix_dev=$R4/mix/selected.pt") ;;
+esac
+python -m scripts.eval.score_clause_loss --model "$MODEL" --archive "$R3" \
+  --clauses "$ROOT/data/iros/FGR2R_val_unseen.json" --output "$R4/held_loss" --adapter "${adapters[@]}"
+CUDA_VISIBLE_DEVICES="" python -m scripts.eval.audit_outline_learning --root "$R4" --archive "$R3" \
+  --clauses "$ROOT/data/iros/FGR2R_val_unseen.json" --tags "${tags[@]}"
+python scripts/eval/check_outline_tables.py --root "$R4"
+python -m scripts.eval.figures.gen_fig_partition --root "$R4"
+```
+
+排序要求已训练的 `context/context.pt` 及对应语料指纹。候选只用指令与冻结切分器生成，最终混合权重按开发组选择。与上文批量生成不同，候选打分时两套 N1 都用灰图。
+
+```bash
+CUDA_VISIBLE_DEVICES="" python -m scripts.eval.prepare_reranking --model "$MODEL" --root "$R4" \
+  --train "$ROOT/data/iros/FGR2R_train.json" --dev "$ROOT/data/g2/dev.full.jsonl" \
+  --exclude "$ROOT/data/g2/test.full.jsonl" "$ROOT/data/g3/test.full.jsonl" \
+  --starts "$R3/ce_starts/starts.jsonl" --manifest "$R3/fgr_split/training.json"
+for tag in seed42_e2 "gray42_e$gray_epoch"; do
+  p="$R4/train/${tag%_e*}/epoch${tag##*_e}.pt"
+  python -m scripts.eval.predict_reranking --model "$MODEL" --root "$R4" --tag "$tag" --adapter "$p" --batch 8
+  CUDA_VISIBLE_DEVICES="" python -m scripts.eval.score_reranking --root "$R4" --tag "$tag" --adapter "$p"
+done
+```
+
 ### 其余实验与验收
 
 - [文本训练与基准](round4_text_results.md)和[格式扰动](round4_partial_formats.md)提供多种模型与数据分组的定义。[行动 LoRA](round4_action_lora.md)给出切换方式及测试。不要把行动对齐与通用英文切分的标签互换。
 - [长程记忆与连续轨迹](round4_recorded_results.md)分别在固定录像和真实执行轨迹上读数。[同路径选图](round4_fixed_history.md)只重放请求，不重新推理。[原生环境](round4_lab_protocol.md)与自建环境的动作规则分开。
-- [停车模型](round4_early_stop.md)、[组合停车](round4_joint_stop.md)和[接触恢复](round4_recovery.md)分别验证触发时刻、误停代价及切换目标后的恢复。先看每项实际完成的样本和冻结时间。
+- [停车模型](round4_early_stop.md)、[组合停车](round4_joint_stop.md)和[接触恢复](round4_recovery_results.md)分别验证触发时刻、误停代价及切换目标后的恢复。先看每项实际完成的样本和冻结时间。
 - 运行 `python -m pytest -q --disable-warnings tests/unit_test`。网页导出需要 Node.js，浏览器测试还使用 Playwright、Chromium、中文字体和 PyMuPDF。测试时选择浏览器可执行文件，启动脚本会在断网环境检查页面、目录链接、图片、表格宽度、分页、PDF 书签和每页标题。
