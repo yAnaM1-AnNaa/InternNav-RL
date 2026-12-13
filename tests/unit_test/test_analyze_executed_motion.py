@@ -44,3 +44,25 @@ def test_empty_pixel_action_fallback_and_bad_prefix():
     q['prefix'][1][0] = 1.
     with pytest.raises(ValueError, match='trajectory'):
         measure(row, FilterConfig())
+
+
+def test_replay_all_variants_on_common_support_and_check_endpoint_changes():
+    from internnav.model.utils.command_filter import commands
+    from internnav.model.utils.lateral_correction import WIDTH
+    from scripts.eval.analyze_executed_motion import GROUPS, OPTIONS, check_control
+
+    weights = {name: dict(features=name, weights=np.zeros((WIDTH[name], 4))) for name in GROUPS}
+    record = measure(sample(), FilterConfig(), models=weights)
+    assert record['counts']['edited_motion'] == 0
+    result = aggregate([record], OPTIONS+GROUPS)['metrics']['prefix50']
+    assert not result['no_comparison'] and result['support'] == 1
+    assert result['paired']['motion_minus_raw']['difference'] == pytest.approx(0.)
+    xy = np.array(sample()['events'][0]['info']['queries'][0]['trajectory'])
+    changed = xy.copy()
+    changed[-1, 0] += 1.e-4
+    with pytest.raises(ValueError, match='endpoints'):
+        check_control(xy, changed, commands(xy))
+    changed = xy.copy()
+    changed[-2, 1] += .06
+    with pytest.raises(ValueError, match='limit'):
+        check_control(xy, changed, commands(xy))

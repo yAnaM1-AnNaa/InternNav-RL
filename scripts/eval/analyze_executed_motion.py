@@ -5,6 +5,8 @@ from pathlib import Path
 
 import numpy as np
 
+from internnav.model.utils.adaptive_prefix import _arc, _bearing_difference, _station_bearing
+from internnav.model.utils.lateral_correction import LateralCorrector
 from internnav.model.utils.command_filter import CommandPreservingFilter, FilterConfig, commands
 from scripts.eval.interactive_vln import MOVES
 from scripts.eval.moving_replay import _paired_comparisons, _prefix_error, _world_path
@@ -13,8 +15,35 @@ from scripts.eval.run_interactive import fingerprint, write_record
 from scripts.eval.score_route_panel import MODES, load, load_run, panel_file
 
 
-def measure(row, config):
-    control = CommandPreservingFilter(config)
+MODEL_SHA = 'bd7d6d67d7ad1bdaa84252d6075621978599da2d3a0f77b209d5e854ab6da8d7'
+GROUPS = ('shape', 'history', 'motion')
+OPTIONS = ('raw', 'filtered')
+
+
+def check_control(path, trial, acts):
+    if commands(trial) != acts:
+        raise ValueError('Action change in an action-preserving replay')
+    if (trial.shape != path.shape or not np.isfinite(trial).all()
+            or not np.array_equal(path[[0, -1]], trial[[0, -1]])):
+        raise ValueError('Path dimensions or endpoints changed')
+    if np.array_equal(path, trial):
+        return False
+    heading = _station_bearing(path, _arc(path))
+    change = _bearing_difference(trial, heading) if heading is not None else None
+    if (change is None or change > 1.0000001
+            or np.max(np.linalg.norm(path-trial, axis=1)) > .04000001):
+        raise ValueError('Bearing or displacement limit exceeded')
+    return True
+
+
+def measure(row, config, *, models=None):
+    controls = dict(filtered=CommandPreservingFilter(config))
+    if models is not None:
+        controls.update({name: LateralCorrector(models[name]) for name in GROUPS})
+
+    def reset():
+        for controller in controls.values():
+            controller.reset()
     counts = Counter()
     metrics = defaultdict(list)
     pending = []
@@ -26,7 +55,7 @@ def measure(row, config):
             counts['cleared_on_contact'] += int(bool(pending))
             pending.clear()
             prior = None
-            control.reset()
+            reset()
         fresh = info.get('queries', [])
         follow = info.get('continuations', [])
         if len(follow) > 1 or len(fresh) > 1:
@@ -38,7 +67,7 @@ def measure(row, config):
                 raise ValueError('Conflicting motion plans')
             if 'trajectory' not in block:
                 prior = None
-                control.reset()
+                reset()
                 counts['no_curve'] += 1
                 continue
             path = np.asarray(block['trajectory'], dtype=np.float64)
@@ -50,24 +79,24 @@ def measure(row, config):
                 source = block['source']
                 if source != i-4:
                     raise ValueError('Stale tracking plan')
-            trial = control.apply(path, pose, source)
             acts = commands(path)
+            variants = {name: m.apply(path, pose, source) for name, m in controls.items()}
             if not acts and not block.get('empty_path'):
                 raise ValueError('Unreported empty path')
-            if commands(trial) != acts:
-                raise ValueError('Action change in an action-preserving replay')
             counts['curves'] += 1
-            counts['edited'] += int(not np.array_equal(path, trial))
+            for name, trial in variants.items():
+                key = 'edited' if name == 'filtered' else 'edited_'+name
+                counts[key] += int(check_control(path, trial, acts))
             counts['continuations'] += int(is_continuation)
             if not acts:
                 prior = None
-                control.reset()
+                reset()
                 counts['empty'] += 1
                 if not is_continuation:
                     # The first empty pixel path falls back to a single left turn.
                     pending.append('turn_left')
                 continue
-            paths = (path, trial)
+            paths = (path, *variants.values())
             pending = [MOVES[code-1] for code in acts]
             worlds = [_world_path(p, pose) for p in paths]
             if prior is not None:
@@ -93,7 +122,7 @@ def measure(row, config):
                 means={k: np.mean(v, axis=0).tolist() for k, v in metrics.items()})
 
 
-def aggregate(rows):
+def aggregate(rows, names=OPTIONS):
     if not rows or len({r['uid'] for r in rows}) != len(rows):
         raise ValueError('Need distinct navigation episodes')
     totals, support, usable = Counter(), Counter(), Counter()
@@ -110,14 +139,27 @@ def aggregate(rows):
         for (scene, route), values in by_route.items():
             by_scene[scene].append(np.mean(values, axis=0))
         array = np.array([np.mean(by_scene[s], axis=0) for s in sorted(by_scene)])
-        pair = _paired_comparisons(array, np.random.default_rng(42), 5000, ('raw', 'filtered'))
+        pair = _paired_comparisons(array, np.random.default_rng(42), 5000, names)
         report[key] = dict(support=support[key], episodes=usable[key], routes=len(by_route), scenes=len(by_scene),
                            raw=float(array[:, 0].mean()), filtered=float(array[:, 1].mean()),
                            **pair['filtered_minus_raw'])
+        if len(names) > 2:
+            report[key].update(means=dict(zip(names, array.mean(0).tolist(), strict=True)), paired=pair,
+                               no_comparison=len(rows)-usable[key])
     return dict(episodes=len(rows), counts=dict(totals), metrics=report)
 
 
-def evaluate(root, archive, panel, through):
+def frozen_weights(root):
+    path = root/'motion/lateral/dev.json'
+    if fingerprint(path) != MODEL_SHA:
+        raise ValueError('Expected the four-scene development coefficients')
+    values = load(path)['models']
+    if set(values) != set(GROUPS) or any(v['features'] != name for name, v in values.items()):
+        raise ValueError('Wrong features or missing weights')
+    return values
+
+
+def evaluate(root, archive, panel, through, *, lateral=False):
     choice = root/'motion/filter/dev.json'
     dev = load(choice)
     selection = select(dev['summary'], dev['counts'])
@@ -126,16 +168,22 @@ def evaluate(root, archive, panel, through):
     config = FilterConfig(**selection['config'])
     arms, _, hashes = load_run(root/'nav'/panel, panel_file(root/'protocol/panels', panel),
                                archive/'raw/val_unseen.json.gz', through=through)
-    directory = root/'scores'/f'motion_{panel}_{through}'
+    extra = frozen_weights(root) if lateral else None
+    names = OPTIONS+GROUPS if lateral else OPTIONS
+    folder = 'lateral' if lateral else 'motion'
+    directory = root/'scores'/f'{folder}_{panel}_{through}'
     summaries = {}
     for mode in MODES:
-        rows = [measure(r, config) for r in arms[mode].values()]
+        rows = [measure(r, config, models=extra) for r in arms[mode].values()]
         dest = directory/(mode+'.json')
         write_record(dest, rows)
-        summaries[mode] = dict(aggregate(rows), values_sha256=fingerprint(dest))
+        summaries[mode] = dict(aggregate(rows, names), values_sha256=fingerprint(dest))
         print(panel, mode, len(rows), summaries[mode]['counts'])
-    write_record(directory/'summary.json', dict(panel=panel, through=through, selection=selection,
-                                               dev_sha256=fingerprint(choice), sha256=hashes, arms=summaries))
+    out = dict(panel=panel, through=through, selection=selection, dev_sha256=fingerprint(choice),
+               sha256=hashes, arms=summaries)
+    if lateral:
+        out['weights_sha256'] = MODEL_SHA
+    write_record(directory/'summary.json', out)
 
 
 if __name__ == '__main__':
@@ -144,5 +192,6 @@ if __name__ == '__main__':
     parser.add_argument('--archive', required=True, type=Path)
     parser.add_argument('--panel', choices=['pilot', 'held', 'extension'], required=True)
     parser.add_argument('--through', choices=(1, 2, 3), type=int, default=3)
+    parser.add_argument('--lateral', action='store_true', help='Replay all frozen lateral models too')
     args = parser.parse_args()
-    evaluate(args.root, args.archive, args.panel, args.through)
+    evaluate(args.root, args.archive, args.panel, args.through, lateral=args.lateral)
