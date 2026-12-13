@@ -34,12 +34,12 @@ LABELS = {
     'rgb': 'N1 · RGB LoRA', 'gray': 'N1 · 灰图 LoRA', 'frozen': 'MiniLM · 输出头',
     'lora': 'MiniLM · LoRA', 'full': 'MiniLM · 全量', 'context': '双向 GRU', 'local': '局部模型',
     'duration': '上段长度', 'pair': '前一切点', 'control': '仅原文', 'augment': '混合格式',
-    'scratch': '从头训练', 'adapt': '继续训练', 'distance': '累计里程', 'history': '运动历史',
+    'scratch': '从头训练', 'adapt': '继续训练', 'action': '行动 LoRA', 'readout': '仅输出层', 'distance': '累计里程', 'history': '运动历史',
     'chain': '单向转移', 'recurrent': '循环网络',
 }
 FAMILIES = {
     'text': ('lora', 'frozen', 'full', 'context', 'local'), 'previous': ('duration', 'pair'),
-    'format': ('augment', 'control'), 'alignment': ('adapt', 'scratch'),
+    'format': ('augment', 'control'), 'alignment': ('action', 'readout', 'adapt', 'scratch'),
     'progress': ('history', 'distance', 'chain', 'recurrent'),
 }
 
@@ -143,7 +143,7 @@ def external(root, task, model):
     if task in ('progress', 'alignment'):
         for panel in ('g2', 'g3'):
             if task == 'alignment':
-                m = read(root/'alignment'/panel/'summary.json')
+                m = read(root/'action_lora'/panel/'summary.json')
                 label = m['methods'][model]
                 yield dict(set=panel.upper(), loss=label['gap_bce'], correct=label['correct'], n=m['n'],
                            located=m['localization']['means'][model]['correct'])
@@ -174,6 +174,8 @@ def ordinary(root, task, model, seed):
     file = f'{model}_{seed}.json'
     folder = {'text': 'context' if model in ('context', 'local') else 'encoder/training',
               'progress': 'temporal'}.get(task, task)
+    if model in ('action', 'readout'):
+        folder = 'action_lora'
     if model in ('history', 'distance'):
         source = root/'progress'/f'{model}_epochs.json'
         d, = [r for r in read(source)['runs'] if r['seed'] == seed]
@@ -184,7 +186,7 @@ def ordinary(root, task, model, seed):
         raise ValueError(f'Wrong seed in {source}')
     selected = d.get('selected', d.get('chosen', d.get('epoch')))
     rows = [ordinary_row(a, task) for a in d['history']]
-    validate(rows, selected, allow_zero=model == 'adapt')
+    validate(rows, selected, allow_zero=model in ('adapt', 'action', 'readout'))
     parameters = d.get('parameters')
     if isinstance(parameters, dict):
         parameters = sum(parameters.values())

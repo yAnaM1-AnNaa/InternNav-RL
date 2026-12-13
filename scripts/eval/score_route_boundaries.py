@@ -77,10 +77,10 @@ def locate(text, past, tracker, cuts):
     return np.asarray(offsets)[choices], rejected
 
 
-def diagnostics(text, labels, outputs, i):
+def diagnostics(text, labels, outputs, i, main=MAIN):
     expected = attach_end_verbs(text, labels)
     values = {}
-    for name in MAIN:
+    for name in main:
         threshold, scores = outputs[name]
         cuts = decode(scores[i], threshold)
         revised = attach_end_verbs(text, cuts)
@@ -120,10 +120,11 @@ def paired(items, key, names, *, draws=5000):
     return dict(means={n: pack(v) for n, v in zip(names, average, strict=True)}, paired=diffs)
 
 
-def evaluate(root, name, inputs, refs, models, *, video=None):
-    folder = root/'alignment'/name
+def evaluate(root, name, inputs, refs, models, *, video=None, experiment='alignment', main=MAIN, audit=None):
+    folder = root/experiment/name
     texts = [r['instruction'] for r in inputs]
     results = predict(models, texts)
+    checks = audit(name, texts, results) if audit is not None else None
     write_record(folder/'predictions.json', results)
     if video is not None:
         rows, tracker = video
@@ -139,7 +140,7 @@ def evaluate(root, name, inputs, refs, models, *, video=None):
         item = dict(uid=r['uid'], scene=r['scene'], route=r['route'], reference=labels, scores=scores)
         if video is not None:
             row = rows[i]
-            estimates = {k: decode(results[k][1][i], results[k][0]) for k in MAIN}
+            estimates = {k: decode(results[k][1][i], results[k][0]) for k in main}
             # Using projected reference cuts is a diagnostic only. The learned models never see them.
             estimates['projected'] = labels
             metrics = {}
@@ -154,27 +155,28 @@ def evaluate(root, name, inputs, refs, models, *, video=None):
             prev = previous[i]['automatic']['all']['history']
             if any(abs(v-metrics['context'][k]) > 1e-11 for k, v in prev.items()):
                 raise ValueError('Different original history predictions')
-            item.update(cuts=estimates, localization=metrics, detail=diagnostics(text, labels, results, i))
+            item.update(cuts=estimates, localization=metrics, detail=diagnostics(text, labels, results, i, main))
         elif scores['context']['complete'] != ref['scores']['context']['complete']:
             raise ValueError('Different original language score')
         values.append(item)
     write_record(folder/'values.json', values)
     out = report(values, list(models))
     if video is not None:
-        out.update(localization=paired(values, 'localization', [*MAIN, 'projected']),
-                   detail=paired(values, 'detail', list(MAIN)))
+        out.update(localization=paired(values, 'localization', [*main, 'projected']),
+                   detail=paired(values, 'detail', list(main)))
     out.update(values_sha256=digest(folder/'values.json'), prediction_sha256=digest(folder/'predictions.json'),
-               training=digest(root/'alignment/summary.json'))
+               training=digest(root/experiment/'summary.json'))
+    if checks is not None:
+        out['switching'] = checks
     write_record(folder/'summary.json', out)
-    for k in MAIN:
+    for k in main:
         x = out['methods'][k]
         progress = out.get('localization', {}).get('means', {}).get(k, {}).get('correct')
         print('ALIGN', name, k, x['correct'], round(x['route_macro']['complete'], 5),
               round(x['gap_bce'], 6), round(progress, 5) if progress is not None else '-', flush=True)
 
 
-def score(root, data):
-    models = load_taggers(root)
+def score_panels(root, data, models, **options):
     splits = {name: read(data, name) for name in ('train', 'dev', 'g2', 'g3')}
     check_disjoint(*(x[0] for x in splits.values()))
     folder = root/'progress'
@@ -188,12 +190,16 @@ def score(root, data):
         rows = splits[name][0]
         texts = [dict(uid=r.uid, scene=r.key[0], route=r.key[1], instruction=r.instruction) for r in rows]
         labels = [dict(uid=r.uid, scene=r.key[0], route=r.key[1], reference=r.cuts[1:]) for r in rows]
-        evaluate(root, name, texts, labels, models, video=(rows, tracker))
+        evaluate(root, name, texts, labels, models, video=(rows, tracker), **options)
     source = root/'transfer/inputs/held.json'
     truth = root/'transfer/scores/fixed/held/values.json'
     if digest(source) != HELD_INPUTS or digest(truth) != HELD_LABELS:
         raise ValueError('Not the original language comparison')
-    evaluate(root, 'held', json.loads(source.read_bytes())['rows'], json.loads(truth.read_bytes()), models)
+    evaluate(root, 'held', json.loads(source.read_bytes())['rows'], json.loads(truth.read_bytes()), models, **options)
+
+
+def score(root, data):
+    score_panels(root, data, load_taggers(root))
 
 
 if __name__ == '__main__':
