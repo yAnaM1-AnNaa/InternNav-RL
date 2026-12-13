@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import torch
 
 from internnav.model.utils.goal_planner import GoalTask
+from internnav.model.utils.step_types import relative_turn
 from internnav.model.utils.vln_utils import traj_to_actions
 from scripts.eval.interactive_vln import MOVES
 from scripts.eval.record_irostraj import reply_kind
@@ -25,18 +26,6 @@ def load_agent(model, device):
 
 def split_sentences(text):
     return [s.strip() for s in re.split(r'(?<=[.!?])\s+', text.strip()) if s.strip()]
-
-
-def relative_turn(text):
-    """Only accept isolated relative turns. Landmarks, conditions and translation require the VLM."""
-    words = ' '.join(text.casefold().split()).rstrip('.!')
-    if words in ('turn around', 'turn round', 'make a u-turn'):
-        return math.pi
-    match = re.fullmatch(
-        r'(?:turn (?:to (?:the |your )?)?|take (?:a )?|make a )(left|right)(?: turn)?', words)
-    if not match:
-        return None
-    return (1 if match.group(1) == 'left' else -1) * math.pi/2
 
 
 class Navigation:

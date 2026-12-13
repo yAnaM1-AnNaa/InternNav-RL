@@ -2,27 +2,13 @@
 import argparse
 import json
 import math
-import re
 from collections import defaultdict
 from pathlib import Path, PurePosixPath
 
 import numpy as np
 
-from scripts.eval.interactive_policy import relative_turn
+from internnav.model.utils.step_types import KINDS, kind
 from scripts.eval.run_interactive import write_record
-
-
-KINDS = ('rotation', 'stop', 'turn', 'move')
-
-
-def kind(step):
-    if relative_turn(step) is not None:
-        return 'rotation'
-    if re.match(r'(?:stop|wait|stand|stay|pause)\b', step.strip(), re.I):
-        return 'stop'
-    if re.match(r'(?:turn|take (?:a |the )?(?:left|right)|make (?:a )?(?:left|right))\b', step.strip(), re.I):
-        return 'turn'
-    return 'move'
 
 
 def progress(steps, distances, moved_m):
