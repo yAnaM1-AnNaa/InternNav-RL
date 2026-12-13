@@ -2,7 +2,7 @@
 import argparse
 from pathlib import Path
 
-from . import generation, paths, recorded
+from . import checks, generation, paths, recorded
 from .book import Book
 
 
@@ -10,6 +10,7 @@ def make(root):
     book = Book(root)
     paths.overview(book)
     paths.primary(book)
+    checks.combined(book)
     paths.case(book)
     paths.stopping(book)
     paths.same_route(book)
@@ -17,6 +18,7 @@ def make(root):
     generation.partition(book)
     recorded.text(book)
     recorded.action(book)
+    checks.recovery(book)
     recorded.expert_memory(book)
     paths.retrieval(book)
     recorded.correction(book)
