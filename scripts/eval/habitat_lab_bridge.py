@@ -116,10 +116,13 @@ class LabWorker:
         if not self.entries or len(self.entries) != len(self.dataset.episodes):
             raise ValueError('Unexpected repeated or empty episode list')
         self.env = None
+        self.scene = None
 
     def close(self):
         if self.env is not None:
             self.env.close()
+            self.env = None
+            self.scene = None
 
     def catalog(self):
         import habitat
@@ -151,10 +154,12 @@ class LabWorker:
         import habitat
 
         entry = self.entries[uid]
-        if self.env is None:
-            # Avoid initializing a scene that will not be used.
-            self.dataset.episodes = [entry]+[e for e in self.dataset.episodes if e is not entry]
+        if self.scene != entry.scene_id:
+            # A fresh environment per scene avoids Simulator.close(destroy=False) during reset.
+            self.close()
+            self.dataset.episodes = [e for e in self.entries.values() if e.scene_id == entry.scene_id]
             self.env = habitat.Env(config=self.cfg, dataset=self.dataset)
+            self.scene = entry.scene_id
         self.env.current_episode = entry
         obs = self.env.reset()
         if key(self.env.current_episode) != uid:
