@@ -333,7 +333,7 @@ def main():
             row.update(protocol='timestamped_rgb_stream' if args.replay_rgb else 'stationary_camera_stream',
                        seed=args.seed, tick_limit=ticks)
             row['runtime'] = {key: os.getenv('INTERNVL_' + key) for key in (
-                'PREPROCESS_CACHE',
+                'PREPROCESS_CACHE', 'STREAM_CORRECTION',
                 'S1_CUDA_GRAPH', 'S1_RGB_GRAPH', 'S1_FAST_PATH', 'S2_MAX_AGE_MS', 'S2_MAX_AGE_TICKS',
                 'TRAJECTORY_CONFIG', 'GOAL_MODE', 'VISUAL_HISTORY_MODE', 'VECTORIZED_VISION',
                 'S1_EULER_STEPS', 'S1_NOISE', 'QUERY_ORDER', 'ANSWER_CACHE', 'ENABLE_ANCHOR_PREFIX_CACHE',
