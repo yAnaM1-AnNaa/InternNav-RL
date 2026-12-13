@@ -74,3 +74,21 @@ def test_split_leakage_and_reproducible_train_probe():
     names = {i: dict(uid=f'room/{i}') for i in range(90)}
     chosen = probe_subset(data, names)
     assert len(chosen) == 64 and chosen == probe_subset(data[::-1], names)
+
+
+def test_pairing_resamples_scenes_and_normalizes_by_total_tokens():
+    from scripts.eval.score_clause_loss import paired_ce
+    rows = [dict(scene=sc, route=str(i), uid=sc+str(i), image=str(i), tokens=length, separators=1,
+                 nll=nll, delimiter_nll=.6) for i, (sc, length, nll) in enumerate(
+                     [('a', 2, 3.), ('a', 2, 2.), ('b', 8, 3.)])]
+    baseline = dict(examples=rows)
+    variant = dict(examples=[dict(r, nll=r['nll']-1, delimiter_nll=.3) for r in rows])
+    result = paired_ce(baseline, variant)
+    assert result['scenes'] == 2 and result['instructions'] == 3
+    assert result['token_ce']['delta'] == -.25
+    assert result['token_ce']['ci95'] == [-.5, -.125]
+    assert result['delimiter_ce']['delta'] == pytest.approx(-.3)
+    assert result['token_ce']['lower_scenes'] == 2
+    variant['examples'][1]['tokens'] += 1
+    with pytest.raises(ValueError, match='Unequal'):
+        paired_ce(baseline, variant)
