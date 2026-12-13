@@ -67,7 +67,8 @@ const answers = texts.map(text=>{
     try {
         const x = model.score(text);
         const y = model.decode(x);
-        return {probs:x.probs, cuts:y.cuts, spans:y.spans, commands:y.rejection?null:y.commands};
+        return {probs:x.probs, cuts:y.cuts, spans:y.spans, commands:y.rejection?null:y.commands,
+                confidence:bundle.calibration ? model.confidence(x,y,bundle.calibration.params) : null};
     } catch(err) {return {error:String(err)};}
 });
 process.stdout.write(JSON.stringify(answers));

@@ -137,6 +137,16 @@ function makeSegmenter(bundle) {
     if (commands.join(" ").length>1000) rejection = "整理后的指令超过 1,000 个字符";
     return {cuts, eligible, spans, commands, rejection};
   }
-  return {score, decode, threshold:bundle.threshold};
+  function confidence(input, output, params) {
+    if (output.rejection) return 0;
+    if (!params) return null;
+    let p = 1;
+    const cuts = new Set(output.cuts);
+    input.probs.forEach((s,i) => { p *= cuts.has(i+1) ? s : 1-s; });
+    p = Math.min(1-1e-6, Math.max(1e-6, p));
+    const x = params.intercept + params.slope*(Math.log(p)-Math.log1p(-p));
+    return 1/(1+Math.exp(-x));
+  }
+  return {score, decode, confidence, threshold:bundle.threshold};
 }
 if (typeof module !== "undefined" && module.exports) module.exports = makeSegmenter;
