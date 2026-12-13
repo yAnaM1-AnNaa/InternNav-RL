@@ -97,3 +97,30 @@ def test_small_taggers_select_reload_and_resume(tmp_path):
     assert train_models(sample('A'), sample('B'), args) == result
     with pytest.raises(ValueError):
         train_models(sample('C'), sample('B'), args)
+
+
+def test_frozen_predictions_reject_wrong_inputs_and_nonfinite_probs():
+    from scripts.eval.score_context_boundaries import verify_panel
+    rows = [dict(uid='a/1', instruction='Go left and then turn right.')]
+    weights = dict(context='frozen')
+    record = dict(weights=weights, ids=['a/1'], models=dict(context=dict(threshold=.5, scores=[[.1, .9, .1]])))
+    verify_panel(rows, record, weights)
+    with pytest.raises(ValueError):
+        verify_panel(rows, dict(record, ids=['b/1']), weights)
+    with pytest.raises(ValueError):
+        verify_panel(rows, record, dict(context='replaced'))
+    with pytest.raises(ValueError):
+        verify_panel([dict(rows[0], instruction='Stop.')], record, weights)
+    record['models']['context']['scores'][0][1] = float('nan')
+    with pytest.raises(ValueError):
+        verify_panel(rows, record, weights)
+
+
+def test_context_scoring_keeps_missing_and_over_limit_in_denominator():
+    from scripts.eval.score_context_boundaries import boundary_metrics
+    text = 'Go right and turn left. Walk past the window. Stop.'
+    assert boundary_metrics(text, [2], [2])['complete'] == 1.
+    assert boundary_metrics(text, [None, 2], [2])['complete'] == 0.
+    labels = [1, 2, 3, 4, 5, 6]
+    assert boundary_metrics(text, labels, labels[:5])['complete'] == 0.
+    assert boundary_metrics(text, labels, labels)['complete'] == 1.

@@ -42,7 +42,7 @@ def estimate(row, target, generated, models):
     return dict(uid=row['uid'], key=(row['scene'], row['route']), scores=scores)
 
 
-def summarize(items, replicates=5000):
+def summarize(items, replicates=5000, *, pairs=PAIRS):
     if not items or len({r['uid'] for r in items}) != len(items):
         raise ValueError('Empty or repeated sample')
     grouped = defaultdict(lambda: defaultdict(list))
@@ -53,7 +53,7 @@ def summarize(items, replicates=5000):
         raise ValueError('Incomplete route triplet')
     means = {label: {k: macro(v) for k, v in group.items()} for label, group in grouped.items()}
     paired = {}
-    for ref, alt in PAIRS:
+    for ref, alt in pairs:
         if means[ref].keys() != means[alt].keys():
             raise ValueError('Mismatched routes')
         paired[alt+'_minus_'+ref] = paired_bootstrap(means[ref], means[alt], replicates, 42)
