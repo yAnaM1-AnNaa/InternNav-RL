@@ -67,9 +67,9 @@ def prepare_example(processor, example, device):
     return batch, torch.tensor([ids], device=device)
 
 
-def answer_loss(model, batch, ids, *, with_start=False):
+def answer_logits(model, batch, ids):
+    """Predict the answer tokens including EOS, excluding every prompt position except the last."""
     import torch
-    from torch.nn import functional as F
 
     # InternVLA uses labels to request its trajectory loss. Apply causal language CE to the answer ourselves.
     start = batch['input_ids'].size(1)
@@ -77,8 +77,15 @@ def answer_loss(model, batch, ids, *, with_start=False):
     mask = batch.get('attention_mask')
     mask = torch.ones_like(inputs) if mask is None else torch.cat((mask, mask.new_ones(ids.shape)), dim=1)
     output = model(**dict(batch, input_ids=inputs, attention_mask=mask), use_cache=False, return_dict=True)
-    loss = F.cross_entropy(output.logits[:, start - 1 : -1].float().flatten(0, 1), ids.flatten())
-    return (loss, output.logits[:, start-1]) if with_start else loss
+    return output.logits[:, start - 1 : -1]
+
+
+def answer_loss(model, batch, ids, *, with_start=False):
+    from torch.nn import functional as F
+
+    logits = answer_logits(model, batch, ids)
+    loss = F.cross_entropy(logits.float().flatten(0, 1), ids.flatten())
+    return (loss, logits[:, 0]) if with_start else loss
 
 
 def add_model_arguments(parser):

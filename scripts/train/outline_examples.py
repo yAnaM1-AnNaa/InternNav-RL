@@ -64,12 +64,14 @@ def fgr_steps(goal, clauses):
     return generated, None
 
 
-def fgr_examples(path, *, clauses, splits):
+def fgr_examples(path, *, clauses, splits, partition_name='train', audit=None):
     """Use an existing IROS train image list with original FGR2R clause supervision."""
     import ast
     import hashlib
     from collections import Counter
-    training = set(json.loads(splits.read_bytes())['train'])
+    if partition_name not in ('train', 'dev'):
+        raise ValueError('Only the training and development partitions are permitted')
+    training = set(json.loads(splits.read_bytes())[partition_name])
     if hashlib.sha256(clauses.read_bytes()).hexdigest() != (
             '703837ee87a14d1b1fcb7d5bd6ce261faacc82e0d911a16396792cfa53d54fbc'):
         raise ValueError('Expected the registered original FGR2R train file')
@@ -97,9 +99,14 @@ def fgr_examples(path, *, clauses, splits):
         row = json.loads(line)
         goal = row['goal'].strip()
         key = row['scene_id'], str(row['route_id']), normalize(goal)
-        if key in seen or key not in lookup:
-            raise ValueError(f'Missing or repeated training instruction on line {i}')
+        if key in seen or key[0] not in training:
+            raise ValueError(f'Repeated example or unexpected scene on line {i}')
         seen.add(key)
+        if key not in lookup:
+            if partition_name == 'train':
+                raise ValueError(f'Missing training instruction on line {i}')
+            dropped['no_matched_clauses'] += 1
+            continue
         image = path.parent/row['steps'][0]['image']
         if not image.resolve().is_relative_to(path.parent.resolve()):
             raise ValueError('Start view must stay inside the training directory')
@@ -108,4 +115,7 @@ def fgr_examples(path, *, clauses, splits):
             dropped[reason] += 1
             continue
         yield GoalExample(goal, [], image, json.dumps(steps, ensure_ascii=False), i, 0)
-    print('FGR matched', len(seen), 'excluded from training', dict(dropped), flush=True)
+    if audit is not None:
+        audit.update(partition=partition_name, input=len(seen), excluded=dict(dropped),
+                     included=len(seen)-sum(dropped.values()))
+    print('FGR', partition_name, 'total', len(seen), 'excluded', dict(dropped), flush=True)
