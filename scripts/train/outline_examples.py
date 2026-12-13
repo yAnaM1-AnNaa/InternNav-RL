@@ -52,6 +52,13 @@ def fgr_steps(goal, clauses):
     if len(clauses) > 6:
         return None, 'over_six'
     cuts = project(goal, clauses)
+    return steps_from_cuts(goal, cuts)
+
+
+def steps_from_cuts(goal, cuts):
+    """Check the execution protocol for a proposed partition of the input text."""
+    if len(cuts) > 5:
+        return None, 'over_six'
     if None in cuts:
         return None, 'unprojected'
     steps = [' '.join(span['text'].split()) for span in partition(goal, cuts)]
