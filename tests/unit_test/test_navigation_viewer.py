@@ -47,3 +47,17 @@ def test_checksum_duplicate_and_malformed_data(tmp_path):
         checked(tmp_path, header=info)
     with pytest.raises(ValueError, match='duplicate'):
         checked(tmp_path, header=dict(values_sha256=digest(path)))
+
+def test_stop_marker_uses_real_prefix_distance_and_checks_the_action_replay():
+    from scripts.eval.export_navigation_viewer import stop_marker
+
+    row = dict(uid='s/3', events=[{}, {}], distances=[3., 2.99999999])
+    gate = dict(uid='s/3', scores={'joint': dict(success=True, false_stop=False)}, cuts={'joint': 1},
+                first='spin')
+    replay = dict(uid='s/3', cut=1, success=True, status='done', geodesic_error=0., position_error=0.,
+                  metric_error=0.)
+    assert stop_marker(gate, replay, 'joint', row) == dict(cut=1, gated=True, falseStop=False, stopReason='spin')
+    with pytest.raises(ValueError, match='disagree'):
+        stop_marker(gate, dict(replay, cut=0), 'joint', row)
+    with pytest.raises(ValueError, match='location'):
+        stop_marker(gate, replay, 'joint', dict(row, distances=[3., 3.]))

@@ -98,6 +98,8 @@ th,td{padding:8px 10px;border-bottom:1px solid var(--line);font-variant-numeric:
 <option value="photos">八例含实景截图</option><option value="all">全部指令</option>
 <option value="01">仅覆盖记忆成功</option><option value="10">仅基线成功</option><option value="11">两者都成功</option><option value="00">两者都失败</option>
 <option value="missed">进过范围但未停对</option><option value="active">提前停车改变成败</option>
+<option value="rescued">提前停车挽回成功</option><option value="harmed">提前停车导致失败</option>
+<option value="extraFalse">提前停车新增误停</option>
 <option value="won">LoRA 切分由错变对</option><option value="lost">LoRA 切分由对变错</option>
 <option value="diverge">损失下降却切分退步</option><option value="invalid">LoRA 清单不合规</option>
 <option value="excluded">未计入教师强制损失</option>
@@ -123,7 +125,9 @@ th,td{padding:8px 10px;border-bottom:1px solid var(--line);font-variant-numeric:
 <div class="flex"><button class="solid" id="play">播放</button><button id="back" aria-label="上一步">−1</button><button id="ahead" aria-label="下一步">+1</button>
 <input type="range" value="0" min="0" max="120" id="time" aria-label="共同的动作步号"><span id="cursor" class="number"></span></div>
 <div class="flex shortcuts"><button id="diff">首次动作分歧</button><button id="entered">首次到达</button><button id="finish">最终状态</button>
-<label class="flex"><input type="checkbox" id="gate">标出提前停车</label></div>
+<label class="flex"><input type="checkbox" id="gate">标出提前停车</label>
+<select id="stopPolicy" aria-label="提前停车策略"><option value="history">历史预测</option><option value="joint">历史预测或连续转向</option></select>
+<button id="trigger">首次触发</button></div>
 </div>
 <div id="signals" class="pics"></div>
 <p class="note" id="explain"></p><p class="note" id="recovery" hidden></p>

@@ -59,7 +59,7 @@ function top(){
   const a=make("div",undefined,"stat"), b=make("div",undefined,"stat");
   $("stats").append(append(a,make("span","场景等权 SR 差"),make("b",pp(data.delta)+" pp"),
                  make("small","95% 区间 ["+data.ci.map(pp).join(", ")+"]")),
-    append(b,make("span","主 LoRA 全对"),make("b",pct(rows.filter(r=>r.outputs[1].ok).length/total)),
+    append(b,make("span","N1 第 2 轮整句匹配率"),make("b",pct(rows.filter(r=>r.outputs[1].ok).length/total)),
            make("small","计算损失 · "+count(rows.filter(r=>!r.reason).length)+" 条原文")));
   for(const scene of [...new Set(rows.map(r=>r.scene))].sort())$("scene").add(new Option(scene,scene));
   for(let n=1;n<=data.through;n++)$("phrasing").add(new Option("第 "+n+" 种说法",String(n)));
@@ -69,12 +69,19 @@ function top(){
     const b=make("button",modelName(k));b.onclick=()=>{method=i;drawText();};$("sourceTabs").append(b);
   }
 }
+const stopFilters=["active","rescued","harmed","extraFalse"];
+const marker=m=>$("stopPolicy").value==="joint"?m.joint:m;
+const reason={neither:"未触发",history_gain:"历史预测",spin:"连续转向",both:"同时触发"};
+if(!data.joint)$("stopPolicy").hidden=true;
 function matches(r,f){
   const [old,fresh]=r.outputs;
   if(f==="all")return true;
   if(f==="photos")return r.photo;
   if(f==="missed")return r.pair.some(m=>m.first!==null&&!m.ok);
-  if(f==="active")return r.pair.some(m=>m.ok!==m.gated);
+  if(f==="active")return r.pair.some(m=>m.ok!==marker(m).gated);
+  if(f==="rescued")return r.pair.some(m=>!m.ok&&marker(m).gated);
+  if(f==="harmed")return r.pair.some(m=>m.ok&&!marker(m).gated);
+  if(f==="extraFalse")return r.pair.some(m=>marker(m).falseStop&&(m.ok||m.status!=="done"));
   if(f==="won")return !old.ok&&fresh.ok;
   if(f==="lost")return old.ok&&!fresh.ok;
   if(f==="diverge")return old.ok&&!fresh.ok&&fresh.ce<old.ce;
@@ -97,7 +104,7 @@ function filter(target){
   $("empty").hidden=!empty;$("sheet").hidden=empty;$("download").disabled=empty;$("related").disabled=empty;
   $("related").textContent=routeOnly?"返回全部路线":"只看同路线";
   if(["won","lost","diverge","invalid","excluded"].includes(f)||sort==="loss"){tab="text";method=1;}
-  if(f==="active")$("gate").checked=true;
+  if(stopFilters.includes(f)){ $("gate").checked=true;tab="motion"; }
   renderRow(false);
 }
 function refreshList(scrollTo){
@@ -192,8 +199,8 @@ function plotMap(r){
   caption(box,14+unit*factor+6,245,unit+" m");
   for(const [j,m] of r.pair.entries()){
     const idx=Math.min(frame,m.path.length-1), p=m.path[idx];
-    if($("gate").checked && m.cut!==null){
-      const g=m.path[m.cut];svg(box,"circle",{cx:X(g[0]),cy:Y(g[1]),r:11,
+    if($("gate").checked && marker(m).cut!==null){
+      const g=m.path[marker(m).cut];svg(box,"circle",{cx:X(g[0]),cy:Y(g[1]),r:11,
         stroke:colors[j],"stroke-width":2.1,"stroke-dasharray":"3 2",fill:"none"});
     }
     const rot=p[4]??m.path[idx-1]?.[4]??0;
@@ -221,8 +228,8 @@ function plotDistance(r){
     trace(box,pts,colors[j],2.4,1,j?"6 4":"");
     const point=pts[Math.min(frame,pts.length-1)];
     svg(box,"circle",{cx:point[0],cy:point[1],r:j?4:6,fill:colors[j],stroke:"white","stroke-width":1});
-    if($("gate").checked&&m.cut!==null){
-      const [x,y]=pts[m.cut];svg(box,"rect",{x:x-5,y:y-5,width:10,height:10,fill:colors[j],stroke:"white"});
+    if($("gate").checked&&marker(m).cut!==null){
+      const [x,y]=pts[marker(m).cut];svg(box,"rect",{x:x-5,y:y-5,width:10,height:10,fill:colors[j],stroke:"white"});
     }
   }
 }
@@ -252,8 +259,13 @@ function drawFrame(){
     if(step<frame)box.append(make("div","该回合已结束"));
   }
   $("recovery").hidden=!$("gate").checked;
-  const gating=r.pair.map((m,i)=>labels[i]+(m.cut===null?"未触发":"在 "+m.cut+" 步停车，"+(m.gated?"成功":"失败")));
-  $("recovery").textContent="虚线圈和方块是附加停车位置。"+gating.join("。")+"。门槛来自旧路线。图中主轨迹保持原样，附加停车只重放该步之前的动作。";
+  $("trigger").disabled=r.pair.every(m=>marker(m).cut===null);
+  const gating=r.pair.map((m,i)=>{
+    const t=marker(m);
+    return labels[i]+(t.cut===null?"未触发":"第 "+t.cut+" 步因"+reason[t.stopReason]+"停车，"+(t.gated?"成功":"误停"));
+  });
+  const note=$("stopPolicy").value==="joint"?"组合规则在前两种说法上提出，第三种说法用于检验。":"门槛来自旧路线。";
+  $("recovery").textContent="虚线圈和方块标记提前停车。"+gating.join("。")+"。"+note+"主轨迹保持原样，停车验证只重放触发前的动作。";
 }
 function goto(t){
   frame=Math.max(0,Math.min(last,Math.round(t)));drawFrame();
@@ -332,7 +344,7 @@ for(const id of ["find","scene","phrasing","filter","sort"]){
     filter();
   });
 }
-$("reset").onclick=()=>{tab="motion";method=1;$("gate").checked=false;reset();};
+$("reset").onclick=()=>{tab="motion";method=1;$("gate").checked=false;$("stopPolicy").value="history";reset();};
 $("related").onclick=()=>{
   const current=row();
   if(routeOnly){reset(current.uid);return;}
@@ -348,6 +360,15 @@ $("finish").onclick=()=>seek(last);$("diff").onclick=()=>seek(row().first.action
 $("back").onclick=()=>seek(frame-1);$("ahead").onclick=()=>seek(frame+1);
 $("entered").onclick=()=>seek(Math.min(...row().pair.filter(m=>m.first!==null).map(m=>m.first)));
 $("gate").onchange=drawFrame;
+$("stopPolicy").onchange=()=>{
+  $("gate").checked=true;
+  if(stopFilters.includes($("filter").value))filter(row()?.uid);
+  else drawFrame();
+};
+$("trigger").onclick=()=>{
+  $("gate").checked=true;
+  seek(Math.min(...row().pair.map(m=>marker(m).cut).filter(c=>c!==null)));
+};
 $("play").onclick=()=>{
   if(timer){stopPlay();return;}
   if(frame>=last)goto(0);$("play").textContent="暂停";

@@ -114,6 +114,32 @@ def reduced_path(row, folder=None):
     return path, requests, photos
 
 
+def replay_checks(directory, key, hashes, policy, threshold):
+    """Allow the selector to mark a stop only after matching the physical replay record."""
+    folder = directory/(threshold+'replay_'+key)
+    report = load(folder/'summary.json')
+    if report['sha256'] != hashes or report['policy'] != policy:
+        raise ValueError('Different policy or source for stop replay')
+    return {k: checked(folder, 'values', file=k+'.json', header=report['arms'][k]) for k in MODES}
+
+
+def stop_marker(gate, replay, method, log):
+    trial, cut = gate['scores'][method], gate['cuts'][method]
+    if (gate['uid'] != replay['uid'] or log['uid'] != gate['uid']
+            or cut != replay['cut'] or replay['success'] != bool(trial['success'])
+            or bool(trial['false_stop']) != (replay['status'] == 'done' and not replay['success'])
+            or any(abs(replay[k]) > 1.e-5 for k in ('geodesic_error', 'position_error', 'metric_error'))):
+        raise ValueError('Stop prediction and replay disagree')
+    if cut is None:
+        if replay['status'] != log['stats']['status'] or replay['success'] != log['stats']['success']:
+            raise ValueError('Ungated outcome changed')
+    elif (not 0 <= cut < len(log['events']) or replay['status'] != 'done'
+          or (log['distances'][cut] < 3.) != replay['success']):
+        raise ValueError('Stop location differs from trace')
+    return dict(cut=cut, gated=bool(trial['success']), falseStop=bool(trial['false_stop']),
+                stopReason=gate['first'] if method == 'joint' else ('history_gain' if cut is not None else 'neither'))
+
+
 def merge(root, archive, clauses, through, tags):
     directory = root/'scores'
     key = f'held_{through}'
@@ -135,6 +161,19 @@ def merge(root, archive, clauses, through, tags):
     predicted = {k: checked(early, 'values', file=k+'.json', header=gates['reports'][k]) for k in MODES}
     if any(set(x) != set(results) for x in [*source.values(), *predicted.values(), histories, attempts]):
         raise ValueError('Incomplete joins')
+    verified = replay_checks(directory, key, hashes, gates['policy'], '')
+    combined = rerun = None
+    if through == 3:
+        joint = directory/('joint_'+key)
+        extra = load(joint/'summary.json')
+        if extra['sha256'] != hashes or extra['policy'] != gates['policy']:
+            raise ValueError('Different joint stop controller')
+        combined = {k: checked(joint, 'values', file=k+'.json', header=extra['reports'][k]) for k in MODES}
+        rerun = replay_checks(directory, key, hashes, gates['policy'], 'joint_')
+        if any(set(x) != set(results) for x in [*combined.values(), *rerun.values()]):
+            raise ValueError('Unmatched joint predictions')
+    if any(set(x) != set(results) for x in verified.values()):
+        raise ValueError('Unmatched replay rows')
     splits = outlines(root, archive, clauses, tags)
     review = details['review']
     if examples(list(attempts.values())) != review or len(results) != 444*through:
@@ -151,6 +190,12 @@ def merge(root, archive, clauses, through, tags):
             raw = source[mode][uid]
             record = scores['scores'][mode]
             gate = predicted[mode][uid]
+            marked = stop_marker(gate, verified[mode][uid], 'history_gain', raw)
+            if combined is not None:
+                joint_gate = combined[mode][uid]
+                if joint_gate['cuts']['history_gain'] != marked['cut']:
+                    raise ValueError('Individual stop changed under combination')
+                marked['joint'] = stop_marker(joint_gate, rerun[mode][uid], 'joint', raw)
             path, requests, photos = reduced_path(raw, logs/mode if uid in selected else None)
             if raw['stats']['success'] != record['success'] or raw['stats']['status'] != record['status']:
                 raise ValueError('Episode status mismatch')
@@ -158,8 +203,7 @@ def merge(root, archive, clauses, through, tags):
             pair.append(dict(ok=bool(record['success']), status=record['status'], s=round(record['spl'], 6),
                              n=round(record['ndtw'], 6), ne=round(record['ne_m'], 5), state=detail['outcome'],
                              path=path, q=requests, photos=photos, first=detail['first_entry'],
-                             opportunity=detail['first_request'], cut=gate['cuts']['history_gain'],
-                             gated=bool(gate['scores']['history_gain']['success'])))
+                             opportunity=detail['first_request'], **marked))
         rows.append(dict(uid=uid, scene=task['scene'], route=task['route'], part=log['part'], goal=relative(task, task['goal']),
                          first=histories[uid]['first'], photo=uid in selected, pair=pair,
                          category=''.join(str(int(v['ok'])) for v in pair), **text))
@@ -170,7 +214,8 @@ def merge(root, archive, clauses, through, tags):
                 or replay['arms'][mode]['successes'] != sum(r['pair'][i]['gated'] for r in rows)):
             raise ValueError('Aggregate success does not match logs')
     contrast = stats['paired'][MODES[1]]
-    return dict(through=through, review=review, rows=rows, scenes=stats['scenes'], routes=stats['routes'],
+    return dict(through=through, joint=combined is not None, review=review, rows=rows,
+                scenes=stats['scenes'], routes=stats['routes'],
                 tags=['reference', *tags, 'context', 'augment'], delta=contrast['difference']['success'],
                 ci=contrast['ci95']['success'], checksums=hashes)
 

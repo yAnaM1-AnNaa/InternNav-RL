@@ -100,6 +100,29 @@ def check_page(browser, source, tag, size, meta, folder):
     for key in ('won', 'lost', 'excluded', 'active', 'missed', '11', '01', '10', '00'):
         page.locator('#filter').select_option(key)
         no_overflow()
+    if meta['through'] == 3:
+        page.locator('#reset').click()
+        page.locator('#filter').select_option('rescued')
+        n = visible_count()
+        page.locator('#stopPolicy').select_option('joint')
+        if not n or visible_count() == n or '组合规则' not in page.locator('#recovery').inner_text():
+            raise ValueError('Stop rule switch must change both cases and explanation')
+        page.locator('#phrasing').select_option('3')
+        page.locator('#trigger').click()
+        with page.expect_download() as sample:
+            page.locator('#download').click()
+        saved = json.loads(sample.value.path().read_bytes())
+        cut = min(m['joint']['cut'] for m in saved['pair'] if m['joint']['cut'] is not None)
+        if (int(page.locator('#time').input_value()) != cut or saved['part'] != 3 or
+                not any(not m['ok'] and m['joint']['gated'] for m in saved['pair'])):
+            raise ValueError('Selected joint stop not reproduced')
+        no_overflow()
+        snapshot('joint')
+        for f in ('harmed', 'extraFalse'):
+            page.locator('#filter').select_option(f)
+            if not visible_count():
+                raise ValueError('Missing tradeoff')
+            no_overflow()
     page.goto(source.resolve().as_uri()+'#view=loss&uid='+item)
     page.reload()
     page.wait_for_selector('#table td')
