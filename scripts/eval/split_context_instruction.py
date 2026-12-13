@@ -29,18 +29,21 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--weights', type=Path, required=True)
     parser.add_argument('--instruction', required=True)
-    parser.add_argument('--robust-weights', type=Path, help='Alternative for text without punctuation')
-    parser.add_argument('--confidence', type=Path, help='Calibration JSON for this pair of models')
+    parser.add_argument('--robust-weights', type=Path, help='Only to replay the experimental punctuation switch')
+    parser.add_argument('--confidence', type=Path, help='Calibration JSON matching --weights or an experimental pair')
     args = parser.parse_args()
     torch.set_num_threads(1)
     try:
         with redirect_stdout(sys.stderr):
             from internnav.model.utils.tagged_outline import ContextOutline
-            if bool(args.robust_weights) != bool(args.confidence):
-                raise ValueError('Supply both --robust-weights and --confidence to use format selection')
+            if args.robust_weights and not args.confidence:
+                raise ValueError('Missing calibration card for the experimental pair')
             if args.confidence:
-                from internnav.model.utils.selective_outline import SelectiveOutline
-                planner = SelectiveOutline(args.weights, args.robust_weights, args.confidence)
+                from internnav.model.utils.selective_outline import RobustOutline, SelectiveOutline
+                if args.robust_weights:
+                    planner = SelectiveOutline(args.weights, args.robust_weights, args.confidence)
+                else:
+                    planner = RobustOutline(args.weights, args.confidence)
                 report = planner.predict(args.instruction)
                 report['probabilities'] = [report['probabilities'][i-1] for i in report['cuts']]
             else:

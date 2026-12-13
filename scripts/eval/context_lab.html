@@ -51,7 +51,8 @@ footer{padding:22px 0 34px;font-size:12px;color:var(--soft);flex-wrap:wrap}code{
 @media(max-width:570px){.wrapper{padding:0 14px}header{height:58px}.meta{font-size:11px;letter-spacing:.6px}.offline{font-size:11px}.hero{display:block}.stat{text-align:left;max-width:none;margin-top:12px}.stat strong{display:inline;font-size:18px;margin-right:8px}.card{padding:20px 17px}.pick button{padding:5px 10px}.score{grid-template-columns:minmax(0,1fr) 60px 48px;font-size:12px;gap:6px}.head{flex-wrap:wrap}h2{font-size:17px}textarea,#preview{font-size:16px}.legend{gap:10px}.grid{gap:12px}#steps li{font-size:15px}}
 .method{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:13px;color:var(--soft);padding-top:8px}
 .method[hidden]{display:none}.method select{padding:5px 9px;font:inherit;border:1px solid var(--border);border-radius:6px;color:var(--ink);background:white}
-#confidence{color:var(--green);font-size:14px;font-weight:600}
+#confidence{color:#a3eed4;font-size:14px;font-weight:600;line-height:1.6}
+#confidence.review{color:#ffd49b}#chosen{flex:1 1 auto}
 </style></head>
 <body>
 <div class="wrapper">
@@ -69,7 +70,7 @@ footer{padding:22px 0 34px;font-size:12px;color:var(--soft);flex-wrap:wrap}code{
 <div class="pick" id="pick" aria-label="试用例句"></div>
 <textarea id="source" lang="en" maxlength="1000" rows="5" autocomplete="off" spellcheck="false"></textarea>
 <div id="method" class="method" hidden><label for="mode">拆分模型</label>
-<select id="mode"><option value="auto">自动识别句读</option><option value="context">原文模型</option><option value="augment">格式增强模型</option></select><span id="chosen"></span></div>
+<select id="mode"><option value="context">原文模型</option><option value="augment">格式增强模型</option></select><span id="chosen"></span></div>
 <div class="tune">
 <div class="controls"><label for="threshold">切分阈值 <output id="thresh" for="threshold">0.40</output></label><button type="button" class="plain" id="reset">恢复默认值</button></div>
 <input id="threshold" type="range" min="0.05" max="0.95" step="0.01" value="0.40">
@@ -110,13 +111,18 @@ const make = (tag, value, cls) => {
   return el;
 };
 let network, record, result, expanded=false, timer, clearNote;
-let active="context", automatic="context", confidence=null;
+let active="context", confidence=null;
 const networks={}, checkpoints={};
-function choose(text) {
-  automatic=(bundle.robust && !/[.,;!?]/.test(text))?"augment":"context";
-  active=$("mode").value==="auto"?automatic:$("mode").value;
+function choose() {
+  active=bundle.robust?$("mode").value:"context";
   network=networks[active];
-  $("chosen").textContent=active==="context"?"原文模型":"格式增强模型";
+  $("chosen").textContent=active==="context"?"适合句读完整的文本":"适合日常输入";
+  const stats=checkpoints[active].stats;
+  const count=n=>n.toLocaleString("en-US");
+  $("match").textContent=(100*stats.correct/stats.total).toFixed(2)+"%";
+  $("explanation").textContent=bundle.states.length+" 个双向 GRU 的概率取平均，默认阈值 "+network.threshold.toFixed(2)
+    +"。在 R2R val_unseen 的 "+count(stats.routes)+" 条预留路线、"+count(stats.total)+" 个说法中，有 "+count(stats.correct)
+    +" 条与 FGR2R 算法参考边界全部吻合。这里展示默认阈值下的结果，只衡量文本切分，无法衡量是否走到目的地。";
   const sha=checkpoints[active].sha256;
   $("hash").textContent="SHA-256 "+sha.slice(0,16)+"…";
   $("hash").title=sha;
@@ -130,10 +136,11 @@ function probabilities() {
   const list = $("scores");
   list.replaceChildren();
   const ranks = record.probs.map((p,i) => ({p,i:i+1})).sort((a,b)=>b.p-a.p || a.i-b.i);
-  $("expand").hidden = ranks.length<=6;
+  const visible=window.matchMedia("(min-width:841px)").matches?14:6;
+  $("expand").hidden = ranks.length<=visible;
   $("expand").textContent = expanded ? "收起" : "查看全部 "+ranks.length+" 处";
   if (!ranks.length) list.append(make("p","无需切分","muted"));
-  for (const {p,i} of (expanded ? ranks : ranks.slice(0,6))) {
+  for (const {p,i} of (expanded ? ranks : ranks.slice(0,visible))) {
     const selected = result.cuts.includes(i);
     const limited = result.eligible.includes(i);
     const line = make("div",null,"score"+(selected?"":limited?" capped":" weak"));
@@ -155,14 +162,16 @@ function draw() {
   $("thresh").value=threshold.toFixed(2);
   $("reset").disabled=Math.abs(threshold-network.threshold)<1e-8;
   if (!record) return;
-  choose(record.text);
+  choose();
   result=network.decode(record,threshold);
+  $("confidence").className="";
   if (bundle.calibration) {
-    if (threshold===network.threshold && active===automatic) {
+    if (threshold===network.threshold && active==="augment") {
       confidence=network.confidence(record,result,bundle.calibration.params);
+      $("confidence").classList.toggle("review",confidence<.9);
       $("confidence").textContent="整条清单可信度 "+(100*confidence).toFixed(1)+"% · "+(confidence>=.90?"较高":"建议复核");
     } else {
-      $("confidence").textContent="当前设置超出校准范围";
+      $("confidence").textContent="仅格式增强模型在默认阈值下有置信度";
     }
   }
   $("n").textContent=result.spans.length+" 步";
@@ -181,7 +190,7 @@ function draw() {
 function infer() {
   clearTimeout(timer);
   try {
-    choose($("source").value);
+    choose();
     record=network.score($("source").value);
     draw();
   } catch(error) {
@@ -204,6 +213,7 @@ function changed(now=false) {
 }
 $("source").addEventListener("input",()=>changed());
 $("mode").addEventListener("change",()=>changed(true));
+window.matchMedia("(min-width:841px)").addEventListener("change",()=>{if(record&&result)probabilities();});
 $("threshold").addEventListener("input",draw);
 $("reset").onclick=()=>{$("threshold").value=network.threshold;draw();};
 $("expand").onclick=()=>{expanded=!expanded;probabilities();};
@@ -236,20 +246,13 @@ try {
   checkpoints.context=bundle;network=networks.context=makeSegmenter(bundle);
   if (bundle.robust) {
     checkpoints.augment=bundle.robust;networks.augment=makeSegmenter(bundle.robust);
-    $("method").hidden=false;
+    $("method").hidden=false; $("mode").value="augment";
     samples.splice(1,0,["无句读",samples[0][1].replace(/[.,;!?]/g," ").toLowerCase().replace(/ +/g," ").trim()]);
     $("calibrationHelp").hidden=false;
     const summary=bundle.calibration.metrics;
-    $("riskNote").textContent="无句读时自动选格式增强模型。默认设置下，置信度估计整条切分吻合参考且通过格式检查的概率。公开测试原文中达到 90% 门槛的有 "+summary.count+" / "+summary.total+" 条，其中 "+summary.usable+" 条通过两项检查。该概率不用于预测导航成功。";
+    const count=n=>n.toLocaleString("en-US");
+    $("riskNote").textContent="格式增强模型在默认阈值下，估计整条切分吻合参考且通过格式检查的概率。4,173 条公开测试原文中有 "+count(summary.clean.count)+" 条达到 90% 门槛，其中 "+count(summary.clean.usable)+" 条通过两项检查。转为小写并去掉句读后，达到门槛的有 "+count(summary.plain.count)+" 条，其中 "+count(summary.plain.usable)+" 条通过。";
   }
-  const stats=bundle.stats;
-  const count=n=>n.toLocaleString("en-US");
-  $("match").textContent=(100*stats.correct/stats.total).toFixed(2)+"%";
-  $("explanation").textContent=bundle.states.length+" 个双向 GRU 的概率取平均，默认阈值 "+network.threshold.toFixed(2)
-    +"。在 R2R val_unseen 的 "+count(stats.routes)+" 条预留路线、"+count(stats.total)+" 个说法中，有 "+count(stats.correct)
-    +" 条与 FGR2R 算法参考边界全部吻合。这里展示默认阈值下的结果，只衡量文本切分，无法衡量是否走到目的地。";
-  $("hash").textContent="SHA-256 "+bundle.sha256.slice(0,16)+"…";
-  $("hash").title=bundle.sha256;
   $("threshold").value=network.threshold;
   samples.forEach(([name,txt])=>{
     const b=make("button",name);b.type="button";b.onclick=()=>{$("source").value=txt;changed(true);};$("pick").append(b);

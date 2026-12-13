@@ -68,3 +68,33 @@ class SelectiveOutline:
             raise ValueError('Expected a probability threshold')
         row = self.predict(text)
         return row['commands'] if row['text_confidence'] >= minimum else None
+
+
+class RobustOutline(ContextOutline):
+    """Single augmented checkpoint with independent whole-list calibration."""
+
+    def __init__(self, weights, calibration):
+        self.card = json.loads(Path(calibration).read_bytes())
+        if (self.card.get('version') != 'augmented-logit-v1'
+                or hashlib.sha256(Path(weights).read_bytes()).hexdigest() != self.card['weights']):
+            raise ValueError('Expected the calibrated augmented model')
+        super().__init__(weights)
+        if self.segmenter.threshold != .4:
+            raise ValueError('Unexpected cutoff')
+        adjusted(.5, **self.card['params'])
+
+    def predict(self, text):
+        result = self.partition(text)
+        try:
+            commands = self.commands(result)
+        except InvalidOutline:
+            commands = None
+        raw = joint(result['probabilities']) if commands is not None else 0.
+        return dict(**result, model='augment', threshold=.4, valid=commands is not None, commands=commands,
+                    raw_confidence=raw, text_confidence=adjusted(raw, **self.card['params']) if raw else 0.)
+
+    def propose(self, text, *, minimum=.9):
+        if not 0 <= minimum <= 1:
+            raise ValueError('Expected a probability threshold')
+        result = self.predict(text)
+        return result['commands'] if result['text_confidence'] >= minimum else None

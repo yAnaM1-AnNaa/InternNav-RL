@@ -75,3 +75,23 @@ def test_immutable_loading_and_abstention(tmp_path):
     weights.write_bytes(b'corrupt')
     with pytest.raises(ValueError, match='Wrong checkpoint'):
         SelectiveOutline(weights, weights, card)
+
+
+def test_augmented_checkpoint_uses_only_its_own_calibration(tmp_path):
+    from internnav.model.utils.selective_outline import RobustOutline
+    sentence = 'walk through the door turn left then stop at the sink'
+    tables = build_vocab([sentence]*3)
+    weights = tmp_path/'net.pt'
+    net = GapTagger(tables, 'context')
+    torch.save(dict(format=FORMAT, kind='context', tables=tables, threshold=.4, states=[net.state_dict()]), weights)
+    digest = hashlib.sha256(weights.read_bytes()).hexdigest()
+    card = tmp_path/'card.json'
+    card.write_text(json.dumps(dict(version='augmented-logit-v1', weights=digest, params=dict(slope=1., intercept=0.))))
+    model = RobustOutline(weights, card)
+    a, b = [model.predict(t) for t in (sentence, sentence+'.')]
+    assert a['model'] == b['model'] == 'augment'
+    for k in ('cuts', 'probabilities', 'text_confidence'):
+        assert a[k] == b[k]
+    card.write_text(json.dumps(dict(version=REGISTRY)))
+    with pytest.raises(ValueError):
+        RobustOutline(weights, card)

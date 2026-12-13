@@ -3,7 +3,8 @@ import argparse
 import json
 from pathlib import Path
 
-from internnav.model.utils.selective_outline import SelectiveOutline, select_model
+from internnav.model.utils.selective_outline import RobustOutline
+from internnav.model.utils.tagged_outline import ContextOutline
 from scripts.eval.predict_start_outlines import digest
 from scripts.eval.run_interactive import write_record
 
@@ -21,13 +22,13 @@ def same_output(page, planner, *, force=None):
         page.locator('#save').click()
     download = capture.value
     payload = json.loads(download.path().read_bytes())
-    method = force or select_model(instruction)
-    model, sha = planner.models[method], planner.card['weights'][method]
+    method = force or 'augment'
+    model, sha = planner[method]
     result = model.partition(instruction)
     if payload['method'] != method:
         raise ValueError('Incorrect model selected')
-    if method == select_model(instruction):
-        target = planner.predict(instruction)['text_confidence']
+    if method == 'augment':
+        target = model.predict(instruction)['text_confidence']
         if abs(payload['text_confidence']-target) > 1.e-5:
             raise ValueError('Calibration differs')
     elif payload['text_confidence'] is not None:
@@ -58,10 +59,12 @@ def check(browser, root, size, tag):
     folder.mkdir(parents=True, exist_ok=True)
     page.screenshot(path=str(folder/('segmenter_'+tag+'.png')), full_page=True)
     no_overflow(page)
-    if page.locator('#banner').is_visible() or page.locator('#match').inner_text() != '81.76%':
+    if page.locator('#banner').is_visible() or page.locator('#match').inner_text() != '80.71%':
         raise ValueError('Unexpected benchmark or model failed to load')
-    planner = SelectiveOutline(root/'context/context.pt', root/'format/augment.pt',
-                               root/'selective/calibration.json')
+    weights = root/'format/augment.pt'
+    context = root/'context/context.pt'
+    planner = dict(augment=(RobustOutline(weights, root/'robust/calibration.json'), digest(weights)),
+                   context=(ContextOutline(context), digest(context)))
     examples = page.locator('#pick button')
     if examples.count() != 5:
         raise ValueError('Could not find all examples')
@@ -83,16 +86,25 @@ def check(browser, root, size, tag):
     page.keyboard.press('End')
     if page.locator('#thresh').inner_text() != '0.95':
         raise ValueError('Editing threshold failed')
-    if '超出校准范围' not in page.locator('#confidence').inner_text():
+    if '仅格式增强' not in page.locator('#confidence').inner_text():
         raise ValueError('Uncalibrated threshold needs a warning')
     page.locator('#reset').click()
     examples.nth(1).click()
     page.locator('#mode').select_option('context')
     exports.append(same_output(page, planner, force='context'))
-    page.locator('#mode').select_option('auto')
+    if page.locator('#match').inner_text() != '81.76%':
+        raise ValueError('Benchmark did not update for context weights')
+    page.locator('#mode').select_option('augment')
     source = page.locator('#source')
     source.fill('Walk through the dark arch. Turn right and stop near the sink.')
     exports.append(same_output(page, planner))
+    source.fill('go to the desk turn left walk out the door')
+    page.wait_for_function("() => document.querySelector('#preview').textContent === document.querySelector('#source').value")
+    before_period = page.locator('#confidence').inner_text()
+    source.fill(source.input_value()+'.')
+    exports.append(same_output(page, planner))
+    if page.locator('#confidence').inner_text() != before_period:
+        raise ValueError('Final period changed confidence')
     source.fill('NEXT walk.')
     page.wait_for_function("() => document.querySelector('#status').classList.contains('warn')")
     if page.locator('#copy').is_enabled():

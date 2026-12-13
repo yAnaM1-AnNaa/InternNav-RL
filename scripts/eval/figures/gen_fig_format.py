@@ -62,7 +62,7 @@ def selection(root, out):
     rows = []
     b.plot([0, 100], [0, 100], ls='--', lw=1., color=MUTED, zorder=1, label='Perfect agreement')
     for style, name, marker, color in [('clean', 'Original', 'o', BLUE), ('plain', 'Both changes', 's', ORANGE)]:
-        source = root/'selective/test'/style
+        source = root/'robust/test'/style
         values = data(source/'values.json')
         summary = data(source/'summary.json')
         report = summary['confidence']['calibrated']
@@ -107,7 +107,7 @@ def selection(root, out):
                bbox_to_anchor=(.51, .997), handletextpad=.6, columnspacing=1.65)
     fig.text(.028, .081, 'Usable means all algorithmic cuts match and the command list passes validation. Markers in A indicate a 0.90 threshold.',
              color=INK, size=8.)
-    fig.text(.028, .032, 'Format selection uses the original model with punctuation and the augmented model otherwise. Each series has 4,173 inputs.',
+    fig.text(.028, .032, 'The demo uses the augmented model with fixed weights and one calibration curve. Each series has 4,173 inputs.',
              color=MUTED, size=7.9)
     write(fig, out, 'fig_selection', rows)
 
