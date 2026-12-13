@@ -260,6 +260,22 @@ class AgentTests(unittest.TestCase):
             self.assertEqual(result.metrics['s2_plan_id'], tick)
             self.assertEqual(agent.step_s1.call_args.kwargs['plan_source'], tick)
 
+    def test_optional_correction_checks_the_published_source_and_discards_its_state_on_stop(self):
+        agent = make_agent()
+        agent._stream_correction = Mock()
+        agent._stream_correction.apply.side_effect = lambda xy, *a, **kw: (xy, {'source': a[2]})
+        agent._planner.publish(0, plan(1), timing=PlanTiming(0, time.monotonic(), 8.0))
+        rgb, depth, _, text, intrinsic = inputs()
+        result = agent.step(rgb, depth, np.zeros(3), text, intrinsic)
+        self.assertEqual(result.status, 'trajectory')
+        self.assertEqual(result.metrics['trajectory_selection']['stream_correction']['source'], 0)
+        self.assertIsNotNone(agent._previous_trajectory)
+        agent._planner.publish(0, plan(2, stop=True))
+        stopped = agent.step(rgb, depth, np.zeros(3), text, intrinsic)
+        self.assertEqual(stopped.status, 'stop')
+        agent._stream_correction.reset.assert_called_once()
+        self.assertIsNone(agent._previous_trajectory)
+
     def test_expired_latent_holds_position_without_running_s1(self):
         agent = make_agent()
         agent._planner = LatestLatentPlanner(max_age_ticks=1)

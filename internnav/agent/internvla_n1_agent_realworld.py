@@ -58,6 +58,10 @@ class InternVLAN1AsyncAgent:
         self.model.to(self.device)
         self.snapshot_history = os.getenv('INTERNVL_SNAPSHOT_HISTORY') == '1'
         self._trajectory_selector = TrajectorySelector.from_environment(self.device)
+        self._stream_correction = None
+        if weights := os.getenv('INTERNVL_STREAM_CORRECTION'):
+            from internnav.model.utils.stream_correction import StreamCorrection
+            self._stream_correction = StreamCorrection.load(weights, self._trajectory_selector)
 
         self.processor = AutoProcessor.from_pretrained(args.model_path)
         self.processor.tokenizer.padding_side = 'left'
@@ -126,6 +130,8 @@ class InternVLAN1AsyncAgent:
             self.s1_noise.reset()
         if self._trajectory_selector is not None:
             self._trajectory_selector.reset()
+        if getattr(self, '_stream_correction', None) is not None:
+            self._stream_correction.reset()
         self.last_s2_idx = float('-inf')
         self.conversation_history = []
         self.llm_output = ""
@@ -284,9 +290,14 @@ class InternVLAN1AsyncAgent:
         with torch.no_grad():
             trajectories = self.step_s1(plan.output_latent, rgbs, depths, **pose_kwargs)
             trajectory = None if trajectories is None else traj_to_actions(trajectories, use_discrate_action=False)
+        selection = None if selector is None else selector.stats
+        correction = getattr(self, '_stream_correction', None)
+        if correction is not None and trajectory is not None:
+            trajectory, audit = correction.apply(trajectory, pose, tick, timing.source_tick if timing else None,
+                                                 look_down=look_down)
+            selection = dict(selection or {}, stream_correction=audit)
         s1_ms = (time.monotonic() - started) * 1000
-        tick_metrics = {'timing': timing, 'submitted': submitted, 's1_ms': s1_ms,
-                        'selection': None if selector is None else selector.stats}
+        tick_metrics = {'timing': timing, 'submitted': submitted, 's1_ms': s1_ms, 'selection': selection}
         if trajectory is None:
             self.last_s2_idx = float('-inf')
             return self._finish_tick(tick, 'blocked', action=[-1], **tick_metrics)
@@ -306,6 +317,9 @@ class InternVLAN1AsyncAgent:
         if measured and self._previous_trajectory is not None:
             error = trajectory_prefix_error(*self._previous_trajectory, trajectory, pose)
         event = self._planner.finish_tick(tick, status, trajectory_prefix_error_m=error, **metrics)
+        if event['status'] != 'trajectory' and getattr(self, '_stream_correction', None) is not None:
+            self._stream_correction.reset()
+            self._previous_trajectory = None
         if event['status'] == 'stop':
             action, trajectory, pixel = [0], None, None
         elif trajectory is not None:
