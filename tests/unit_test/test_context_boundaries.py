@@ -124,3 +124,40 @@ def test_context_scoring_keeps_missing_and_over_limit_in_denominator():
     labels = [1, 2, 3, 4, 5, 6]
     assert boundary_metrics(text, labels, labels[:5])['complete'] == 0.
     assert boundary_metrics(text, labels, labels)['complete'] == 1.
+
+
+def test_tagged_outline_deploys_with_goal_task_and_rejects_invalid(monkeypatch):
+    from types import SimpleNamespace
+    from internnav.model.utils.goal_planner import GoalPlanner, GoalTask
+    from internnav.model.utils.route_outline import InvalidOutline
+    from internnav.model.utils.tagged_outline import ContextOutline
+
+    calls = []
+
+    def load(path):
+        assert path == 'context.pt'
+
+        def run(text):
+            calls.append(text)
+            return dict(spans=[dict(text=s) for s in text.split('|')])
+        return run
+
+    for name in ['GOAL_MODEL', 'GOAL_LORA', 'GOAL_OUTLINE', 'GOAL_BOUNDARIES', 'VERIFY_GOAL_DONE']:
+        monkeypatch.delenv('INTERNVL_'+name, raising=False)
+    monkeypatch.setattr(ContextSegmenter, 'load', load)
+    monkeypatch.setenv('INTERNVL_GOAL_TAGGER', 'context.pt')
+    agent = SimpleNamespace(model=object(), processor=None)
+    planner = GoalPlanner(agent)
+    assert planner.uses_outline and isinstance(planner.outline, ContextOutline)
+    task = GoalTask('simulation', dict(goal='Walk  right.|Stop in the next room.', step_time=10), mode='closed_loop')
+    task.plan(planner, object(), clock=lambda: 0)
+    assert task.active == 'Walk right.'
+    assert calls == [task.goal]
+    for text in ('<|special|>', 'STOP', 'end\x00', 'a|b|c|d|e|f|g'):
+        with pytest.raises(InvalidOutline):
+            planner.outline(text, object())
+    for name in ['GOAL_MODEL', 'GOAL_LORA', 'GOAL_OUTLINE', 'GOAL_BOUNDARIES', 'VERIFY_GOAL_DONE']:
+        with monkeypatch.context() as env:
+            env.setenv('INTERNVL_'+name, '1')
+            with pytest.raises(ValueError):
+                GoalPlanner(agent)

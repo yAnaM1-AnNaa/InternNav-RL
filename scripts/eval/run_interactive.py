@@ -43,6 +43,8 @@ def config(args, budget):
                   manifest=fingerprint(args.episodes), keep_near=args.keep_near, switches=flags())
     if args.adapter:
         record['adapter'] = fingerprint(args.adapter)
+    if getattr(args, 'context_tagger', None):
+        record['context_tagger'] = fingerprint(args.context_tagger)
     if args.outline_adapter:
         record['outline_adapter'] = fingerprint(args.outline_adapter)
     if args.boundary_model:
@@ -86,9 +88,14 @@ def bind_policies(args):
         planner = GoalPlanner(agent)
     if {'outline', 'rewrite'} & set(args.arms):
         from internnav.model.utils.route_outline import OutlinePlanner
-        if not args.outline_adapter:
-            raise ValueError('An outline or rewrite requires --outline-adapter')
-        generator = OutlinePlanner(agent, args.outline_adapter, boundary_model=args.boundary_model)
+        tagger = getattr(args, 'context_tagger', None)
+        if bool(args.outline_adapter) == bool(tagger):
+            raise ValueError('An outline or rewrite requires exactly one of --outline-adapter and --context-tagger')
+        if tagger:
+            from internnav.model.utils.tagged_outline import ContextOutline
+            generator = ContextOutline(tagger)
+        else:
+            generator = OutlinePlanner(agent, args.outline_adapter, boundary_model=args.boundary_model)
         outline = SimpleNamespace(uses_outline=True, outline=generator)
     for arm in args.arms:
         if arm not in controls:
@@ -118,6 +125,7 @@ def main():
     parser.add_argument('--model')
     parser.add_argument('--adapter', type=Path)
     parser.add_argument('--outline-adapter', type=Path)
+    parser.add_argument('--context-tagger', type=Path, help='Split source text without an outline VLM')
     parser.add_argument('--boundary-model', type=Path, help='Select original spans with supervised split weights')
     parser.add_argument('--device', default='cuda:0')
     parser.add_argument('--output', type=Path, required=True)
@@ -137,6 +145,8 @@ def main():
                         help='Maximum four-action blocks per pixel plan, with new DiT observations per block')
     parser.add_argument('--resume', action='store_true')
     args = parser.parse_args()
+    if args.context_tagger and (args.outline_adapter or not {'outline', 'rewrite'} & set(args.arms)):
+        parser.error('--context-tagger requires an outline or rewrite policy without --outline-adapter')
     if args.boundary_model and (not args.outline_adapter or not {'outline', 'rewrite'} & set(args.arms)):
         parser.error('--boundary-model requires --outline-adapter and an outline or rewrite policy')
     if args.skip < 0 or args.capture_stride < 0 or (args.limit is not None and args.limit <= args.skip):

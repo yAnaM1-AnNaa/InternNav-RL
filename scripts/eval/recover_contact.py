@@ -162,6 +162,8 @@ def main():
         parser.add_argument('--' + option, type=Path, required=True)
     parser.add_argument('--sim-python', type=Path, default=Path('cache/sim/env/bin/python'))
     parser.add_argument('--model', required=True)
+    parser.add_argument('--matched-outline', type=Path, help='Additional source-preserving LoRA control')
+    parser.add_argument('--context-tagger', type=Path, help='Additional CPU word-boundary control')
     parser.add_argument('--device', default='cuda:0')
     parser.add_argument('--skip', type=int, default=0)
     parser.add_argument('--limit', type=int)
@@ -190,18 +192,28 @@ def main():
             raise ValueError('Unexpected task or training overlap')
         grouped[task.scene].append((task, row))
         source_hash.update(fingerprint(args.direct / task.scene / (task.key + '.json')).encode())
-    continuation = dict(outline_adapter=fingerprint(args.outline_adapter), progress=fingerprint(args.progress))
+    progress_hash = fingerprint(args.progress)
     torch.manual_seed(config['seed'])
     agent = load_agent(args.model, args.device)
     nav = Navigation(agent, down_limit=config['down_limit'])
-    planner = OutlinePlanner(agent, args.outline_adapter)
+    planners = {
+        'restart': (None, {}),
+        'resume': (OutlinePlanner(agent, args.outline_adapter),
+                   dict(outline_adapter=fingerprint(args.outline_adapter), progress=progress_hash)),
+    }
+    if args.matched_outline:
+        planners['matched'] = (OutlinePlanner(agent, args.matched_outline),
+                               dict(outline_adapter=fingerprint(args.matched_outline), progress=progress_hash))
+    if args.context_tagger:
+        from internnav.model.utils.tagged_outline import ContextOutline
+        planners['tagger'] = (ContextOutline(args.context_tagger),
+                              dict(context_tagger=fingerprint(args.context_tagger), progress=progress_hash))
     for scene in sorted(grouped):
         with World(args.sim_python, args.root, scene, device=args.device) as world:
             for task, source in grouped[scene]:
-                for arm in ('restart', 'resume'):
-                    params = dict(config, recovery=arm, derived_from='direct', direct_sha256=source_hash.hexdigest())
-                    if arm == 'resume':
-                        params.update(continuation)
+                for arm, (planner, provenance) in planners.items():
+                    params = dict(config, recovery=arm, derived_from='direct',
+                                  direct_sha256=source_hash.hexdigest(), **provenance)
                     dest = args.output / arm / scene / (task.key + '.json')
                     if dest.exists():
                         previous = json.loads(dest.read_bytes())
@@ -211,7 +223,7 @@ def main():
                             continue
                         raise ValueError(f'Result already exists or configuration mismatch at {dest}')
                     capture = save_frame(dest.with_suffix(''), args.capture_stride) if args.capture_stride else None
-                    opts = dict(planner=planner, lengths=lengths['distances']) if arm == 'resume' else {}
+                    opts = dict(planner=planner, lengths=lengths['distances']) if planner is not None else {}
                     row = fork(world, source, task, nav, params, arm, capture=capture, **opts)
                     write_record(dest, row)
                     print('EPISODE', task.uid, arm, row['stats']['status'], row['stats']['success'],

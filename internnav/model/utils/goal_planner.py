@@ -74,6 +74,9 @@ class GoalPlanner:
     """Use the navigation VLM only between subtasks, after the old S2 worker has stopped."""
     def __init__(self, agent):
         separate = os.getenv('INTERNVL_GOAL_MODEL')
+        tagger = os.getenv('INTERNVL_GOAL_TAGGER')
+        if tagger and separate:
+            raise ValueError('The standalone gap tagger does not use a separate language model')
         if separate:
             from .goal_lora import load_goal_model
             self.model, self.processor = load_goal_model(
@@ -86,14 +89,20 @@ class GoalPlanner:
         weights = os.getenv('INTERNVL_GOAL_LORA')
         outline = os.getenv('INTERNVL_GOAL_OUTLINE')
         boundaries = os.getenv('INTERNVL_GOAL_BOUNDARIES')
+        if tagger and (weights or outline or boundaries):
+            raise ValueError('Use a standalone gap tagger or a language adapter, not both')
         if boundaries and not outline:
             raise ValueError('INTERNVL_GOAL_BOUNDARIES requires an outline checkpoint')
-        self.uses_outline = bool(outline)
+        self.uses_outline = bool(outline or tagger)
         if self.uses_outline:
             from .route_outline import OutlinePlanner
             if weights or os.getenv('INTERNVL_VERIFY_GOAL_DONE', '0') != '0':
                 raise ValueError('An outline uses a separate checkpoint and explicit local stops')
-            self.outline = OutlinePlanner(self, outline, boundary_model=boundaries)
+            if tagger:
+                from .tagged_outline import ContextOutline
+                self.outline = ContextOutline(tagger)
+            else:
+                self.outline = OutlinePlanner(self, outline, boundary_model=boundaries)
         self.adapter = GoalLoRA.load(self.model, weights) if weights else None
         mode = os.getenv('INTERNVL_VERIFY_GOAL_DONE', '0')
         if mode not in ('0', '1', 'gray', 'previous'):
