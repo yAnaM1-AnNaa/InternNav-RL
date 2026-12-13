@@ -2,9 +2,13 @@
 
 [实验结论](closed_loop_results.md) · [输入数据与早期回放](protocol.md) · [匹配清单](report_sources.json) · [聚合报告](recorded_results.json)
 
-## 先看结果或只在 CPU 上拆分
+## 在服务器上检查已归档的结果
 
-本地研究工作树中，直接打开 `results/dualvln/round3/index.html`。可以查看闭环指标、切换场景、跳转到动作和画面。打开 `subtasks.html`，用参照选择框在原始对齐标注和按原文还原的分段之间切换。两种参照只有文字不同，画面时刻相同。页面内嵌数据，浏览不需要网络。权重、图像和原始指令只在本地和授权服务器保留。
+工作目录为 `/root/autodl-tmp/vln/InternNav-RL`。项目开发、单元测试、计分与复现均在服务器执行。先运行 `export PATH=/root/miniconda3/bin:$PATH`。已有输出仅用于复核。以下历史命令含训练及运行示例，复跑时请使用新的输出目录，并保留原始数据。
+
+本页也收录后续实验的运行方法。`ce_distant` 两个策略的 43 条长路线已经完成。受阻恢复闭环、原始 FGR2R 子句监督的 `fgr_outline.pt` 和九组流式计时仍是待运行项目。已测的原文清单权重为 `source_outline.pt`。可用[报告清单](report_sources.json)核对哪些结果已经归档。
+
+在服务器的研究工作树中，离线看板位于 `results/dualvln/round3/index.html`。可以查看闭环指标、切换场景、跳转到动作和画面。打开 `subtasks.html`，用参照选择框在原始对齐标注和按原文还原的分段之间切换。两种参照只有文字不同，画面时刻相同。页面内嵌数据，浏览不需要网络。权重、图像和原始指令只在本地和授权服务器保留。
 
 没有模拟器、显卡或模型基座时，仍可用以下命令生成不含图片的汇总页。第二条需要随实验保留的 0.4 MB 文本分类器权重。运行位置为仓库根目录。文本工具只依赖 Python 标准库。为保证保留每个字符，前一段结尾可能包含空格，原文区间使用从零开始的左闭右开字符下标。
 
@@ -18,10 +22,12 @@ python -m scripts.eval.split_instruction --weights results/dualvln/round3/bounda
 
 ## 用一张照片试验
 
-在 Linux 的研究数据目录运行下列命令。设 `SRC` 为本仓库的绝对路径，`MODEL` 为已下载的 [N1-DualVLN](https://huggingface.co/InternRobotics/InternVLA-N1-DualVLN) 目录。服务器工作目录为 `/root/autodl-tmp/vln`，更新后的源码快照在 `cli_lab_3`。本机适配器在本工作树的 `results/dualvln/round3/`，两地的 `full.pt` 与 `outline.pt` 分别相同。原数据和权重不入 Git。
+在 Linux 的研究数据目录运行下列命令。设 `SRC` 为本仓库的绝对路径，`MODEL` 为已下载的 [N1-DualVLN](https://huggingface.co/InternRobotics/InternVLA-N1-DualVLN) 目录。服务器工作目录为 `/root/autodl-tmp/vln`，受 Git 管理的工作树在 `InternNav-RL`。`cli_lab_3` 仅为旧快照。复核用的权重在 `InternNav-RL/results/dualvln/round3/`，原始实验文件留在 `outputs/round3/`。原数据和权重不入 Git。
 
 ```bash
-export SRC="$PWD/cli_lab_3"
+cd /root/autodl-tmp/vln
+export PATH=/root/miniconda3/bin:$PATH
+export SRC="$PWD/InternNav-RL"
 export MODEL="$PWD/models/InternVLA-N1-DualVLN"
 export PYTHONPATH="$SRC${PYTHONPATH:+:$PYTHONPATH}"
 export OUT="$PWD/outputs/round2" R3="$PWD/outputs/round3"
@@ -271,9 +277,29 @@ bash "$SRC/scripts/eval/measure_dual_stream.sh"
 
 九组流式计时均要求独占同一张卡，输入为 `$OUT/timing/test_warm.jsonl`。每组 15 个 7 秒窗，第一个预热，剩余 14 个匹配。速度、不同图像产生的轨迹数、S2 更新数、相机时间戳到控制结果的年龄分别统计。窗口内的图像按时间到达，动作不改变录像内容。
 
+## 离线拆分复核
+
+服务器导出的试拆页位于 `results/dualvln/round3/split_lab.html`。可以输入新的英文指令，页面使用内嵌的 `fgr_split/large.json` 推断。样本区用已归档的起点画面、参考子句和 LoRA 结果，按原始切点对比，未额外修正终点动词。输入新指令时不会运行视觉模型。重新生成需要保留初始画面、原始标注、预测及同口径分类器。
+
+```bash
+cd /root/autodl-tmp/vln/InternNav-RL
+python -m scripts.eval.export_split_lab --root results/dualvln/round3 \
+  --clauses ../data/iros/FGR2R_val_unseen.json --output results/dualvln/round3/split_lab.html
+```
+
+## 服务器上的一致性检查
+
+在仓库根目录执行以下命令。全量切点复核需要生成的 `split_lab.html`，且 `node` 位于 PATH。没有这些条件时，测试文件会明确跳过全量校验。校验用 Node.js 执行受版本控制的模板代码，并将页面里嵌入的 JSON 当数据输入。它检查所有 1,839 条纯文本切分与 5,517 个投票结果，核对原文逐字还原和预留组汇总。浏览器布局需要另外验收。
+
+```bash
+cd /root/autodl-tmp/vln/InternNav-RL
+export PATH=/root/miniconda3/bin:$PATH
+OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 python -m pytest -q tests/unit_test --tb=short -rs
+```
+
 ## 离线重算
 
-至少要有完整的回合 JSON 才能重算指标。录像图片只供可视化和逐帧查重。下面展示重算和导出单组的方式。实际本机原始 R2R 清单在 `results/dualvln/round3/raw`，密集轨迹目录在同级的 `reference`。全部汇总还需要保留早期实验文件，文件路径与校验值见 [recorded_results.json](recorded_results.json) 的 `source_sha256`，不需要启动仿真器。
+至少要有完整的回合 JSON 才能重算指标。录像图片只供可视化和逐帧查重。下面展示重算和导出单组的方式。服务器工作树中的 R2R 清单在 `results/dualvln/round3/raw`，密集轨迹目录在同级的 `reference`。全部汇总还需要保留早期实验文件，文件路径与校验值见 [recorded_results.json](recorded_results.json) 的 `source_sha256`，不需要启动仿真器。
 
 ```bash
 manifest="$SRC/docs/dualvln/report_sources.json"
@@ -285,12 +311,35 @@ python -m scripts.eval.export_rollouts direct="$R3/ce_extra/direct" answer="$R3/
   --skip 6 --limit 12 --output "$R3/ce_extra_order.html"
 ```
 
-本机从仓库根目录重新生成整个总览时，先确认已保留各项试验文件。以新文件名输出汇总，避免误覆盖随代码发布的聚合报告。
+在服务器从仓库根目录重新生成整个总览时，先确认已保留各项试验文件。正式归档采用服务器上 Python 3.12 的重算文件。跨平台文件哈希可能受序列化和浮点运算影响。以新文件名输出汇总，避免误覆盖随代码发布的聚合报告。
 
 ```bash
+cd /root/autodl-tmp/vln/InternNav-RL
 r=results/dualvln/round3
 python -m scripts.eval.rescore_rollouts --root "$r" --episodes "$r/raw" --reference-dir "$r/reference"
 python -m scripts.eval.collect_vln_reports --root results/dualvln --manifest docs/dualvln/report_sources.json \
   --output "$r/verified.json"
 python -m scripts.eval.build_review_index --root "$r" --report "$r/verified.json"
+cmp docs/dualvln/recorded_results.json "$r/verified.json"
+```
+
+要重新生成全部配对轨迹页，使用相同的清单、排名和参考组。该步骤需要相机图与逐回合 JSON，耗时取决于磁盘。
+
+```bash
+cd /root/autodl-tmp/vln/InternNav-RL
+python - <<'REPLAYS'
+import json
+from pathlib import Path
+from scripts.eval.build_review_index import PAGES
+from scripts.eval.export_rollouts import render
+
+root = Path('results/dualvln/round3')
+groups = json.loads(Path('docs/dualvln/report_sources.json').read_bytes())['rollouts']
+for key, spec in groups.items():
+    arms = {name: root / folder for name, folder in spec['arms'].items()}
+    ref = spec['reference']
+    render({ref: arms[ref], **arms}, root / (PAGES.get(key, key) + '.html'),
+           skip=spec.get('skip', 0), limit=spec.get('limit'))
+REPLAYS
+python -m scripts.eval.build_review_index
 ```
