@@ -21,18 +21,23 @@ class StepFeatures:
     def __init__(self, tracker, planners):
         self.tracker = tracker
         self.planners = dict(planners)
+        if not set(self.planners).issubset((*MODES, 'action')) or not self.planners:
+            raise ValueError('Unknown step planner')
 
     @classmethod
-    def load(cls, root):
+    def load(cls, root, *, action=False):
         tracker = StepTracker.load(root/'progress/history.pt')
         if tracker.mode != 'history':
             raise ValueError('Expected the odometry-based progress model')
-        return cls(tracker, dict(context=ContextOutline(root/'context/context.pt'),
-                                 adapt=ContextOutline(root/'alignment/adapt.pt')))
+        planners = dict(context=ContextOutline(root/'context/context.pt'),
+                        adapt=ContextOutline(root/'alignment/adapt.pt'))
+        if action:
+            planners['action'] = ContextOutline(root/'action_lora/action.pt')
+        return cls(tracker, planners)
 
     @lru_cache(maxsize=4096)
     def split(self, text, mode):
-        if mode not in MODES or not isinstance(text, str) or not text.strip():
+        if mode not in self.planners or not isinstance(text, str) or not text.strip():
             raise ValueError('Expected a registered segmentation model and nonempty instruction')
         try:
             steps = self.planners[mode](text)
@@ -60,7 +65,7 @@ class StepStop(MotionPrefix):
 
     def __init__(self, text, features, mode, card, *, tuned=False):
         super().__init__(text)
-        if card.get('version') != VERSION or mode not in MODES:
+        if card.get('version') != VERSION or mode not in features.planners or mode not in card.get('models', {}):
             raise ValueError('Unregistered strategy')
         self.features = features
         self.steps, self.fallback = features.split(text, mode)
@@ -101,7 +106,7 @@ def observations(text, commands, features):
         prefix.after(act, distance, collided)
         append()
     out = dict(history=np.asarray(history))
-    for mode in MODES:
+    for mode in features.planners:
         steps, _ = features.split(text, mode)
         out[mode] = np.column_stack((out['history'], features.features(steps, odometry)))
     return np.array(prefix.meters), out

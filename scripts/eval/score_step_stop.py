@@ -12,9 +12,10 @@ from scripts.eval.run_interactive import fingerprint, write_record
 from scripts.eval.score_early_stop import FIELDS, losses, metrics
 from scripts.eval.score_route_panel import load, load_run, panel_file
 from scripts.train.fit_early_stop import controls, first, sequence, supervision
-from scripts.train.fit_step_stop import PINS, inputs_from_record, verify_inputs
+from scripts.train.fit_step_stop import inputs_from_record, pins, verify_inputs
 
 POLICY = '3e053a03348178c077ef14062a08e5f5e81aef226f9b59d1bf87f752929b01fe'
+ACTION_POLICY = '92d6180fe2b563d82e02b9aacd994e279a4c80dc25d6e103a26be77e00e0334a'
 LOSS = ('near_bce', 'finish_bce', 'near_brier', 'finish_brier')
 ALL_FIELDS = (*FIELDS, *LOSS)
 PAIRS = (('history', 'context'), ('history', 'adapt'), ('context', 'adapt'),
@@ -49,20 +50,20 @@ def measure(row, features, card, stream=True):
     task = row['task']
     scores = {'original': metrics(row, None, meters)}
     cuts, plans, errors = {}, {}, {}
-    for mode in ('history', *MODES):
+    for mode in ('history', *features.planners):
         p = predict(card['models'][mode], x[mode])
         gain = signals(p)['gain']
         overall = losses(targets, p)
         stats = {k+'_'+criterion: value for k, values in overall.items() for criterion, value in values.items()}
         levels = {mode: FIXED}
-        if mode in MODES:
+        if mode in features.planners:
             levels[mode+'_tuned'] = card['choices'][mode]['threshold']
             steps, fallback = features.split(task['instruction'], mode)
             plans[mode] = dict(steps=len(steps), fallback=fallback)
         for key, threshold in levels.items():
             cut = cuts[key] = first(meters, gain, threshold)
             scores[key] = dict(**metrics(row, cut, meters), **stats)
-        if stream and mode in MODES:
+        if stream and mode in features.planners:
             errors[mode] = check_stream(row, features, mode, card, p, cuts)
     return dict(scene=task['scene'], route=task['route'], uid=row['uid'], part=row['part'],
                 calls=len(meters), cuts=cuts, scores=scores, plans=plans, max_error=errors)
@@ -70,7 +71,13 @@ def measure(row, features, card, stream=True):
 
 def summarize(rows, through):
     arms, pairs = {}, {}
-    for a, b in PAIRS:
+    modes = tuple(rows[0]['plans'])
+    pairs_to_test = PAIRS
+    if modes == (*MODES, 'action'):
+        pairs_to_test += (('adapt', 'action'), ('history', 'action'), ('history', 'action_tuned'))
+    elif modes != MODES:
+        raise ValueError('Missing stop controls')
+    for a, b in pairs_to_test:
         result = matched_estimates(rows, a, b, ALL_FIELDS, multiplicity=through)
         arms.update(result['arms'])
         pairs[b+'_minus_'+a] = result['paired']
@@ -81,17 +88,32 @@ def summarize(rows, through):
     return dict(episodes=len(rows), routes=result['routes'], scenes=result['scenes'], arms=arms, paired=pairs,
                 observations=sum(r['calls'] for r in rows), decisions=sum(
                     r['calls']*len(r['max_error']) for r in rows), bootstrap=result['bootstrap'],
-                fallback={m: sum(r['plans'][m]['fallback'] for r in rows) for m in MODES},
+                fallback={m: sum(r['plans'][m]['fallback'] for r in rows) for m in modes},
                 max_error={m: max((r['max_error'][m] for r in rows if m in r['max_error']), default=None)
-                           for m in MODES})
+                           for m in modes})
 
 
-def evaluate(root, archive, through, stream):
-    verify_inputs(root)
-    policy = root/'step_stop/policy.json'
-    selection = root/'step_stop/selection.json'
+def verify_old(rows, path):
+    old = load(path.parent/'summary.json')
+    control = old['reports'][path.stem]
+    if old['policy'] != POLICY or fingerprint(path) != control['values']:
+        raise ValueError('Changed earlier control outputs')
+    for previous, current in zip(load(path), rows, strict=True):
+        stripped = {k: ({s: t for s, t in v.items() if s not in ('action', 'action_tuned')}
+                        if isinstance(v, dict) else v) for k, v in current.items()}
+        if stripped != previous:
+            raise ValueError('Earlier results changed under action comparison')
+
+
+def evaluate(root, archive, through, stream, action=False):
+    verify_inputs(root, action)
+    folder = root/('step_stop_action' if action else 'step_stop')
+    policy = folder/'policy.json'
+    selection = folder/'selection.json'
+    expected = ACTION_POLICY if action else POLICY
     card = load(policy)
-    if fingerprint(policy) != POLICY or fingerprint(selection) != card['selection'] or card['inputs'] != PINS:
+    if (fingerprint(policy) != expected or fingerprint(selection) != card['selection']
+            or card['inputs'] != pins(action)):
         raise ValueError('Unregistered stop policy')
     train, hashes = controls(root, archive)
     if hashes != load(selection)['digests']:
@@ -101,9 +123,10 @@ def evaluate(root, archive, through, stream):
     records, _, source = load_run(root/'nav/held', panel_file(directory, 'held'),
                                   archive/'raw/val_unseen.json.gz', through=through)
     exclusive = set(load(panel_file(directory, 'exclusive'))['uids'])
-    dest = root/'scores'/f"steps_{'online' if stream else 'batch'}_{through}"
-    summary = dict(policy=POLICY, sha256=source, through=through, reports={})
-    features = StepFeatures.load(root)
+    label = f"steps_{'online' if stream else 'batch'}_{through}"
+    dest = root/'scores'/('action_'+label if action else label)
+    summary = dict(policy=expected, sha256=source, through=through, reports={})
+    features = StepFeatures.load(root, action=action)
     for name, arm in records.items():
         rows = []
         for i, uid in enumerate(sorted(arm), 1):
@@ -112,6 +135,8 @@ def evaluate(root, archive, through, stream):
                 print(name, i, len(arm), flush=True)
         if {(r['scene'], r['route']) for r in rows} & old:
             raise ValueError('Shared development route')
+        if action:
+            verify_old(rows, root/'scores'/label/(name+'.json'))
         write_record(dest/(name+'.json'), rows)
         subset = [r for r in rows if r['uid'] in exclusive]
         report = summary['reports'][name] = dict(main=summarize(rows, through), exclusive=summarize(subset, through),
@@ -129,6 +154,7 @@ if __name__ == '__main__':
     parser.add_argument('--archive', type=Path, required=True)
     parser.add_argument('--through', type=int, choices=(1, 2, 3), required=True)
     parser.add_argument('--stream', action='store_true')
+    parser.add_argument('--action', action='store_true')
     args = parser.parse_args()
     torch.set_num_threads(1)
-    evaluate(args.root, args.archive, args.through, args.stream)
+    evaluate(args.root, args.archive, args.through, args.stream, args.action)

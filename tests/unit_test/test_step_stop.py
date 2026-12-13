@@ -64,7 +64,20 @@ def test_every_decision_and_equal_multiplicity():
                  path_m=2.5, oracle_success=True)
     row = dict(uid='a/1', part=1, stats=stats, task=dict(instruction=TEXT, radius=3., scene='a', route='b'),
                events=events, distances=[4.75-.25*i for i in range(11)])
+    combined = StepFeatures(f.tracker, {**f.planners, 'action': lambda t: [t]})
+    extra = policy(combined)
+    extra['choices']['action'] = dict(threshold=.1)
+    full = measure(row, combined, extra)
+    stats = summarize([full], 1)
+    assert stats['decisions'] == 33 and stats['fallback']['action'] == 0
+    assert 'action_minus_adapt' in stats['paired']
     v = measure(row, f, policy(f))
+    for name in v['scores']:
+        assert full['scores'][name] == v['scores'][name]
+    with pytest.raises(ValueError):
+        StepStop(TEXT, f, 'action', extra)
+    with pytest.raises(ValueError):
+        StepFeatures(f.tracker, {'unknown': lambda t: [t]})
     assert v['plans']['adapt']['fallback']
     assert v['cuts']['context'] == 8 and v['cuts']['adapt_tuned'] is None
     assert v['scores']['context']['saves'] == 1
