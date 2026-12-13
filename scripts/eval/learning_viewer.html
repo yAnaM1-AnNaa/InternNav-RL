@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<title>DualVLN · 训练曲线与留出结果</title>
+<style>
+:root{--bg:#f1f4f3;--ink:#132f38;--teal:#006c68;--muted:#526875;--rule:#d7e2e1;--orange:#b45417;--pale:#e4f3ee;--blue:#256093;color-scheme:light}
+*{box-sizing:border-box}body{margin:0;font:14px/1.6 Inter,"Segoe UI","Microsoft YaHei UI","Noto Sans CJK SC",sans-serif;font-variant-numeric:tabular-nums;background:var(--bg);color:var(--ink)}
+h1,h2,h3,p{margin:0}button,select,a,input{font:inherit}button,select{border:1px solid #c6d4d6;border-radius:7px;background:white;color:var(--ink);padding:7px 12px;cursor:pointer;min-height:36px}button:hover,select:hover{border-color:var(--teal)}
+:focus-visible{outline:3px solid #cca133;outline-offset:3px}select{font-weight:600;padding-right:18px}
+button[aria-pressed=true]{background:var(--ink);color:white;border-color:var(--ink)}input{accent-color:var(--teal)}[hidden]{display:none!important}
+header{background:var(--ink);color:#fff;border-bottom:4px solid #d98c47}
+main,.wrap{max-width:1236px;margin:auto;padding:24px 32px}.wrap,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.kicker{font-size:11.5px;font-weight:750;letter-spacing:.16em;color:#9edbd2;text-transform:uppercase}
+h1{font-size:28px;line-height:1.5;letter-spacing:.02em;margin-top:3px}h2{font-size:18px;letter-spacing:.02em}h3{font-size:15px}
+#inventory{color:#cce1e4;font-size:13px;margin-top:5px}header button{background:transparent;border-color:#66818a;color:white}header button:hover{background:#254b57;border-color:#a9cdc9}
+.card{background:white;border:1px solid var(--rule);border-radius:13px;padding:20px 22px;min-width:0}
+.row.left,.buttons{display:flex;justify-content:flex-start;gap:8px;align-items:center;flex-wrap:wrap}
+main{display:grid;gap:16px}.filter{display:grid;grid-template-columns:auto 1fr auto;gap:20px;align-items:start}.field{display:grid;gap:6px;min-width:0}
+.muted,.context,.field>span,.label{font-size:13px;color:var(--muted)}.context{border-top:1px solid var(--rule);margin-top:16px;padding-top:13px}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.stat{background:#fff;border:1px solid var(--rule);border-radius:12px;padding:16px 20px}
+.stat:first-child{border-left:4px solid var(--teal)}.stat:last-child{border-left:4px solid #d78b44}.stat strong{display:block;font-size:27px;letter-spacing:-.025em;line-height:1.5}
+.stat span,.stat small{color:var(--muted);font-size:12.5px}.stat:first-child strong{color:var(--teal)}.stat:last-child strong{color:#914009}
+.controls{font-size:13px;gap:6px 16px}.controls button{padding:4px 11px;font-size:13px}.controls label{display:flex;align-items:center;gap:3px;cursor:pointer}
+.chart{position:relative;min-height:215px;touch-action:pan-y;user-select:none;margin-top:10px}
+.chart svg{width:100%;display:block;overflow:visible}svg text{font:12px Inter,"Segoe UI","Microsoft YaHei UI",sans-serif;fill:#4a6270}
+.legend{display:flex;align-items:center;gap:5px 18px;flex-wrap:wrap;margin-top:16px;color:var(--muted);font-size:12.5px}.legend i{display:inline-block;vertical-align:middle;margin-right:6px;width:19px;border-top:3px solid currentColor}
+#readout,#stepRead{padding:9px 14px;border-radius:8px;background:#f3f7f6;display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;font-size:13px}
+.insight{padding-top:13px;margin-top:14px;border-top:1px solid var(--rule);font-size:13px;color:var(--muted)}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:16px;min-width:0}
+.scroll{overflow:auto;margin-top:12px;width:100%;max-height:425px;scrollbar-width:thin}table{width:100%;border-collapse:separate;border-spacing:0;font-size:13px;white-space:nowrap;text-align:right}th,td{padding:9px 11px;border-bottom:1px solid #e8efee}
+thead th{background:#f4f7f6;color:#445f69;position:sticky;top:0;z-index:2;font-size:12px}td:first-child,th:first-child{text-align:left}
+tr[data-epoch]{cursor:pointer}tbody tr:hover td{background:#f2f7fa}tr.selected td{background:var(--pale);color:#005957;font-weight:650}
+tr.primary td:first-child{border-left:3px solid var(--orange)}tr.current td{box-shadow:inset 0 -2px #cc7f42}
+#epochs td button{font-size:12px;padding:0 7px;min-height:25px;border-color:#b7cbcf}
+#source{overflow-wrap:anywhere;font-size:12px;color:#58707b;font-family:Consolas,monospace;white-space:normal}
+#step .chart{min-height:164px}.tag{font-weight:700;font-size:12px;color:#006560;background:var(--pale);border-radius:5px;padding:3px 9px}
+#epochRange{width:140px}details summary{font-weight:650;cursor:pointer}details p{margin-top:10px;color:var(--muted)}footer{padding:2px 0 12px;font-size:12px;color:var(--muted)}
+@media(max-width:890px){main,.wrap{padding:18px}.filter{grid-template-columns:1fr auto}.field:nth-child(2){grid-column:1/-1;grid-row:2}.stats{grid-template-columns:1fr 1fr}.split{grid-template-columns:1fr}.stat strong{font-size:23px}}
+@media(max-width:550px){main{padding:12px;gap:11px}.wrap{padding:17px}.card{padding:15px 13px}.filter{gap:10px}.stats{gap:8px}.stat{padding:11px}.stat strong{font-size:21px}.stat span,.stat small{font-size:11.5px}h1{font-size:23px}h2{font-size:16px}body{font-size:13px}#models button{font-size:12px;padding:6px 9px}select{font-size:13px;padding:5px 8px;max-width:100%}.legend{gap:4px 11px;font-size:12px}.controls button{font-size:12px;padding:4px 8px}#readout,#stepRead{gap:5px 13px;padding:9px;font-size:12px}.controls{font-size:12px}.row{gap:8px}th,td{padding:8px}.chart{margin-top:4px}}
+@media print{body{background:white}header{background:white;color:var(--ink);border-bottom:1px solid}#inventory,.kicker{color:var(--muted)}button,#epochRange{display:none}main,.wrap{padding:8px}.card,.stats,.stat{break-inside:avoid}.scroll{max-height:none;overflow:visible}.split{display:block}.split>*{margin:8px 0}.card{padding:12px}#epochs{font-size:10px}.chart{min-height:120px}}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+<div><div class="kicker">DualVLN　/　04　·　Training records</div><h1>训练曲线与留出结果</h1><p id="inventory"></p></div>
+<button id="download">导出各轮数据 ↓</button>
+</div></header>
+<main>
+<section class="card"><div class="filter">
+<label class="field"><span>训练目标</span><select id="task"></select></label>
+<div class="field"><span>模型</span><div id="models" class="buttons"></div></div>
+<label class="field"><span>随机种子</span><select id="seed"></select></label>
+</div><div class="context" id="explain"></div></section>
+<section class="stats" id="stats"></section>
+<section class="card">
+<div class="row"><h2 id="chartName">逐轮损失</h2><div class="row controls">
+<div class="buttons" id="views"></div><label id="onlineLabel"><input type="checkbox" id="online">在线均值</label><label><input type="checkbox" id="show0">含初始值</label>
+<label><input type="checkbox" id="logaxis">对数轴</label>
+</div></div>
+<div class="legend" id="legend"></div><div class="chart" tabindex="0" id="loss" role="group" aria-label="训练损失，可用左右方向键逐轮查看"></div>
+<div class="row" style="gap:9px"><div id="readout" style="flex:1 1 340px" aria-live="polite"></div><input type="range" id="epochRange" aria-label="查看轮次"></div>
+<p id="takeaway" class="insight"></p>
+</section>
+<div class="split">
+<section class="card"><div class="row"><h2>留出评测</h2><span class="tag" id="population"></span></div>
+<div class="scroll"><table id="test"></table></div><p id="testNote" class="insight"></p>
+</section>
+<section class="card"><div class="row"><h2>同一模型的选轮记录</h2><span class="tag">按开发损失选取</span></div>
+<div class="scroll"><table id="repeat"></table></div><p id="seedNote" class="insight"></p>
+</section></div>
+<section class="card" id="step" hidden>
+<div class="row"><h2>参数更新</h2><div class="buttons"><select id="trace" aria-label="更新量指标"><option value="loss">在线 CE</option><option value="norm">裁剪前梯度范数</option><option value="lr">学习率</option></select>
+<select id="window" aria-label="汇总窗口"><option value="25">每 25 步</option><option value="1">逐步</option><option value="100">每 100 步</option></select><button id="downloadSteps">导出更新记录 ↓</button></div></div>
+<div class="chart" tabindex="0" id="traceGraph" role="group" aria-label="更新记录，可用左右方向键查看"></div><div id="stepRead"></div>
+<p class="insight">每次更新的损失取自更新前的模型。在窗口内对 token 负对数似然求和，再除以有效 token 数。梯度取裁剪前的窗口最大范数，学习率取窗口末步。窗口不跨轮。</p>
+</section>
+<section class="card"><div class="row"><h2>逐轮明细</h2><span class="muted">点击行查看该轮　·　绿色为开发集最优</span></div>
+<div class="scroll"><table id="epochs"></table></div><div id="source" class="insight"></div>
+</section>
+<details class="card"><summary>怎样读这些数字</summary>
+<p>交叉熵、二元交叉熵与负对数似然用自然对数计量。答案 token、词间隙和步骤各有自己的分母。相同目标、相同数据上的变化才可以直接比较。</p>
+<p>固定训练样本的损失是每轮结束时重算的。在线训练均值混合了本轮更新过程中不同版本的模型。某些模型没有保存固定训练样本的损失，表中用横线表示缺项。</p>
+<p>绿色标记来自训练过程保存的选择记录，制作本页时已重新核对开发损失。预留结果只用于评测。图上的检查点可以任意查看，不会改变选轮结果。所有操作均在本页本地完成。</p>
+</details>
+<footer>DualVLN　·　离线训练记录　/　括号与小数显示为四舍五入值，CSV 保留原始精度。</footer>
+</main>
+<script type="application/json" id="payload">%%TRAINING%%</script>
+<script>
+'use strict';
+const D=JSON.parse(document.getElementById('payload').textContent), $=id=>document.getElementById(id);
+const fmt=(x,p=5)=>x==null?'—':x.toFixed(p), pct=x=>x==null?'—':fmt(x*100,2)+'%', integer=x=>x.toLocaleString('en-US');
+const colors=['#006c68','#b34c16','#3164a2','#87519a','#9f7200'], uniq=a=>[...new Set(a)];
+const labels={dev:'开发集',probe:'训练复算',online:'训练在线',grad:'梯度峰值',accuracy:'准确率',boundary:'边界 CE',perSentence:'逐例 CE',clean:'原文 BCE',plain:'简化 BCE'};
+const params=new URLSearchParams(location.hash.slice(1));
+let run,view='single',epoch,stepIndex=0,grouped=[],series=[],visible=[],clip=null;
+const best=r=>r.rows.find(e=>e.epoch===r.selected), tail=r=>r.rows.at(-1);
+const safe=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+function options(el,kv,value){el.replaceChildren(...kv.map(([k,v])=>new Option(v,k)));if(kv.some(a=>String(a[0])===String(value)))el.value=value;}
+function buttons(el,kv,value,cb){el.replaceChildren(...kv.map(([k,v])=>{let b=document.createElement('button');b.textContent=v;b.dataset.code=k;b.setAttribute('aria-pressed',k===value);b.onclick=()=>cb(k);return b;}))}
+function row(labels,items,cls=''){return '<tr class="'+cls+'">'+labels.map(k=>'<td>'+(items[k]??'—')+'</td>').join('')+'</tr>'}
+function table(id,cols,body){$(id).innerHTML='<thead><tr>'+Object.values(cols).map(t=>'<th>'+t+'</th>').join('')+'</tr></thead><tbody>'+body+'</tbody>'}
+function stat(a,b,c){return '<div class="stat"><span>'+a+'</span><strong>'+b+'</strong><small>'+c+'</small></div>'}
+function writeCSV(file,rows){const keys=uniq(rows.flatMap(e=>Object.keys(e)));let enc=v=>'"'+String(v??'').replaceAll('"','""')+'"';
+const text=[keys.join(','),...rows.map(r=>keys.map(k=>enc(r[k])).join(','))].join('\r\n');
+const a=document.createElement('a');a.download=file;a.href=URL.createObjectURL(new Blob(['\ufeff',text],{type:'text/csv;charset=utf-8'}));document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
+function highlight(){for(let tr of $('epochs').querySelectorAll('tr[data-epoch]'))tr.classList.toggle('current',Number(tr.dataset.epoch)===epoch)}
+function changeTask(task,model,seed){
+  const group=D.runs.filter(r=>r.task===task);if(!group.length)return;
+  const models=uniq(group.map(r=>r.model));if(!models.includes(model))model=models[0];
+  const runs=group.filter(r=>r.model===model);
+  run=runs.find(r=>r.seed===Number(seed))||runs[0];
+  $('task').value=task;epoch=run.selected;stepIndex=0;
+  buttons($('models'),models.map(x=>[x,D.labels[x]]),model,k=>changeTask(task,k,run.seed));
+  options($('seed'),runs.map(r=>[r.seed,r.seed]),run.seed);
+  $('explain').textContent=D.tasks[task][2]+(run.parameters?'　本次单种子训练参数 '+integer(run.parameters)+' 个。':'');
+  $('online').checked=false;$('show0').disabled=!run.rows.some(x=>x.epoch===0);$('show0').checked=false;$('logaxis').checked=false;
+  grouped=runs;
+  if(view==='models'&&models.length<2||view==='seeds'&&runs.length<2)view='single';
+  const views=[['single','训练与开发']];if(models.length>1)views.push(['models','对比模型']);if(runs.length>1)views.push(['seeds','对比种子']);
+  function chooseView(k){view=k;buttons($('views'),views,k,chooseView);drawLoss();}
+  chooseView(view);
+  const b=best(run),last=tail(run),diff=last.dev-b.dev;
+  $('stats').innerHTML=stat('最低开发损失',fmt(b.dev),D.tasks[task][1]+' · nat')+
+    stat('开发集选中','第 '+b.epoch+' 轮','共 '+last.epoch+' 轮'+(run.primary?' · 主结果第 '+run.primary+' 轮':''))+
+    (b.accuracy!=null?stat(run.accuracy,pct(b.accuracy),'开发损失最低轮'):stat('选中轮的训练损失',fmt(b.probe??b.online),b.probe!=null?'固定样本复算':'在线平均'))+
+    stat('最后一轮开发损失',fmt(last.dev),diff>0?'比最低值高 '+fmt(diff):'最后一轮达到最低值');
+  const start=b.probe!=null&&last.probe!=null&&last.epoch>b.epoch&&last.probe<b.probe;
+  $('takeaway').textContent=(start?'从选中轮到末轮，固定训练损失从 '+fmt(b.probe)+' 降至 '+fmt(last.probe)+'，开发损失从 '+fmt(b.dev)+' 升至 '+fmt(last.dev)+'。':
+      b.epoch===last.epoch?'末轮的开发损失最低。现有记录无法判断再训练一轮是否有益。':'开发损失最低值出现在第 '+b.epoch+' 轮。')+
+    (run.primary?' 第 2 轮是预先固定的主比较，开发集选轮另列。':'')+
+    (run.rows[0].epoch===0?' 勾选“含初始值”可查看更新前的基线。':'');
+  tables();drawTrace();highlight();
+  const url='#task='+task+'&model='+model+'&seed='+run.seed;
+  if(location.hash!==url)history.replaceState(null,'',url);
+}
+function tables(){
+  const isN1=!!run.steps, isProgress=run.task==='progress', fields=run.results;
+  const testCols={set:isN1?'检查点':'数据集',loss:isN1?'token CE':isProgress?'步骤 CE':'间隙 BCE'};
+  if(fields.some(r=>r.conditional!=null))testCols.conditional='条件 NLL';
+  if(isN1)testCols.boundary='边界 CE';
+  if(!isProgress){testCols.correct='整句命中';testCols.acc='整句准确率'}
+  if(fields.some(r=>r.located!=null))testCols.located='定位准确率';
+  $('population').textContent=isN1?'按检查点':'三种子集成';
+  table('test',testCols,fields.map(r=>row(Object.keys(testCols),{set:r.set,loss:fmt(r.loss),boundary:fmt(r.boundary),conditional:fmt(r.conditional),
+      correct:r.correct!=null?integer(r.correct)+' / '+integer(r.n):'—',acc:r.correct!=null?pct(r.correct/r.n):'—',located:pct(r.located)},
+      (r.epoch===run.selected?'selected ':'')+(run.primary!=null&&r.epoch===run.primary?'primary':''))).join(''));
+  const notes={
+    progress:'使用参考分段的路线均值。定位测量当前步骤。两套录像与训练、开发场景分开。',
+    alignment:'整句命中按行动切点计。定位是损失以外的下游指标，按路线平均起始词位置完全正确的比例。',
+    previous:'训练使用条件负对数似然。边际二元交叉熵按预测边界概率计算，整句命中按解码结果计算。',
+    format:'“简化”去掉标点并转为小写。与原文使用相同指令和参考切点。'
+  };
+  $('testNote').textContent=isN1?'预留 444 条路线。损失对 1,284 条可编码参考答案计分，整句生成保留全部 1,332 条。横线代表没有该项评测。':
+    (notes[run.task]||'整句命中要求所有切点正确。阈值由开发集选择。')+' 留出结果以三次训练的概率平均计算，切换单次种子不会改变本表。';
+  const cols={seed:'种子',ep:'选中轮',dev:'开发最优',end:'开发末轮',gap:'差值'};
+  table('repeat',cols,grouped.map(r=>row(Object.keys(cols),{seed:r.seed,ep:best(r).epoch,dev:fmt(best(r).dev),end:fmt(tail(r).dev),gap:fmt(tail(r).dev-best(r).dev)},r.seed===run.seed?'selected':'')).join(''));
+  const devs=grouped.map(r=>best(r).dev);
+  $('seedNote').textContent=grouped.length>1?'各次使用本次最低开发损失的检查点。所选损失范围为 '+fmt(Math.min(...devs))+' 至 '+fmt(Math.max(...devs))+'。不同随机种子共用评测数据。':'本配置只包含一条完整训练曲线，不能从中估计跨种子的波动。';
+  const ecols={epoch:'轮次'};
+  for(const [k,v] of Object.entries(labels))if(run.rows.some(r=>r[k]!=null))ecols[k]=k==='accuracy'?run.accuracy:v;
+  table('epochs',ecols,run.rows.map(r=>{
+    let body=Object.keys(ecols).map(k=>k==='epoch'?'<td><button>'+r.epoch+'</button>'+(r.epoch===run.selected?' 最优':'')+(r.epoch===run.primary?' 主比较':'')+'</td>':
+      '<td>'+(k==='accuracy'?pct(r[k]):fmt(r[k]))+'</td>').join('');
+    return '<tr data-epoch="'+r.epoch+'" class="'+(r.epoch===run.selected?'selected ':'')+(r.epoch===run.primary?'primary':'')+'">'+body+'</tr>';
+  }).join(''));
+  $('epochs').querySelectorAll('tr[data-epoch]').forEach(r=>r.onclick=()=>{epoch=Number(r.dataset.epoch);if(!epoch)$('show0').checked=true;drawLoss();});
+  $('source').textContent=run.source+'　·　SHA-256 '+D.hashes[run.source];
+}
+function svgChart(el,values,cursor,log,step,click,tickLabel,dividers=[]){
+  const width=Math.max(el.clientWidth,240),mobile=width<520,H=step?196:(mobile?255:306),L=mobile?54:68,T=19,B=H-37,R=width-(mobile?12:23);
+  const raw=values.flatMap(v=>v.points.map(p=>p.y)).filter(x=>x!=null);
+  const n=values[0].points.length;
+  if(n<1||!raw.length)return;
+  let useLog=log&&Math.min(...raw)>0;
+  const fun=y=>useLog?Math.log10(y):y;
+  const low=Math.min(...raw),high=Math.max(...raw),span=fun(high)-fun(low)||Math.max(Math.abs(fun(low))*.5,.000001);
+  const lo=useLog?fun(low)-span*.09:Math.max(0,fun(low)-span*.11),hi=fun(high)+span*.10;
+  const X=i=>L+(R-L)*(n<2?.5:i/(n-1)),Y=y=>B-(B-T)*(fun(y)-lo)/(hi-lo);
+  const line=(a,b,c,d,style)=>'<line x1="'+a+'" x2="'+c+'" y1="'+b+'" y2="'+d+'" '+style+'/>';
+  const text=(x,y,t,at='middle')=>'<text x="'+x+'" y="'+y+'" text-anchor="'+at+'">'+safe(t)+'</text>';
+  const drawVal=x=>x!==0&&(x<.0001||x>9999)?x.toExponential(2):x.toFixed(high>10?1:high>=1?2:high<.02?5:4);
+  let content='';
+  for(let i=0;i<=4;i++){
+    const q=lo+(hi-lo)*i/4,y=B-(B-T)*i/4;
+    content+=line(L,y,R,y,'stroke="#dbe5e4"')+text(L-8,y+4,drawVal(useLog?10**q:q),'end');
+  }
+  let limit=Math.max(3,Math.floor((R-L)/(step?61:43))),ticks=Math.min(limit,n);
+  for(let j=0;j<ticks;j++){
+    let i=ticks===1?0:Math.round(j*(n-1)/(ticks-1));
+    content+=text(X(i),B+22,tickLabel(i),j===0?'start':j===ticks-1?'end':'middle');
+  }
+  for(let d of dividers){const x=X(d-.5);content+=line(x,T,x,B,'stroke="#91aeb3" stroke-dasharray="3 4"');}
+  const dot=(x,y,clr,r)=>'<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="'+clr+'" stroke="white" stroke-width="1.5"/>';
+  for(const [j,s] of values.entries()){
+    let d='',dots='',current=false;
+    for(let i=0;i<n;i++){
+      const point=s.points[i];if(point.y==null){current=false;continue}
+      const x=X(i),y=Y(point.y);
+      d+=(current?'L':'M')+x.toFixed(2)+','+y.toFixed(2);current=true;
+      if(n<=24)dots+=dot(x,y,s.color,3.7);
+      if(point.mark)dots+='<circle cx="'+x+'" cy="'+y+'" r="6" stroke="'+s.color+'" stroke-width="2" fill="#fff"/>'+dot(x,y,s.color,3.8);
+    }
+    content+='<path d="'+d+'" fill="none" stroke="'+s.color+'" stroke-width="'+(step&&n>200?1.15:2.25)+'" stroke-linejoin="round" '+(s.dash?'stroke-dasharray="5 4"':'')+'/>'+dots;
+  }
+  el.innerHTML='<svg viewBox="0 0 '+width+' '+H+'" aria-hidden="true">'+content+'<g class="pointer"></g></svg>';
+  const drawPointer=i=>{
+    const x=X(i);
+    el.querySelector('.pointer').innerHTML=line(x,T-3,x,B,'stroke="#435f68" stroke-width="1.25" stroke-dasharray="4 3"')+
+      values.filter(s=>s.points[i].y!=null).map(s=>dot(x,Y(s.points[i].y),s.color,5)).join('');
+  };
+  let at=cursor;
+  const move=i=>{at=Math.max(0,Math.min(n-1,i));drawPointer(at);click(at)};
+  el.onpointermove=e=>{if(e.pointerType==='mouse'||e.buttons){const b=el.getBoundingClientRect();move(Math.round(((e.clientX-b.left)*width/b.width-L)/(R-L)*(n-1)))}};
+  el.onpointerdown=e=>{if(e.pointerType!=='mouse'||e.buttons)el.onpointermove(e)};
+  el.onkeydown=e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();move(at+(e.key==='ArrowLeft'?-1:1))}};
+  drawPointer(cursor);
+  return move;
+}
+function drawLoss(){
+  const useZero=$('show0').checked&&!$('show0').disabled;
+  visible=run.rows.filter(r=>useZero||r.epoch>0);
+  const ids=visible.map(r=>r.epoch);
+  if(!ids.includes(epoch))epoch=run.selected;
+  let pool=view==='single'?[run]:view==='seeds'?grouped:D.runs.filter(r=>r.task===run.task&&r.seed===run.seed);
+  if(view==='models'){
+    const max=Math.max(...pool.map(r=>tail(r).epoch));
+    for(let j=ids.at(-1)+1;j<=max;j++)ids.push(j);
+  }
+  const chooseSeries=(r,k,title,i)=>({title,color:colors[i%colors.length],dash:view==='single'&&k==='online',
+    points:ids.map(id=>({y:r.rows.find(a=>a.epoch===id)?.[k],mark:k==='dev'&&id===r.selected}))});
+  const probeAvailable=run.rows.some(x=>x.probe!=null);
+  $('onlineLabel').hidden=view!=='single'||!probeAvailable;
+  const shown=['dev','probe'];if($('online').checked||!probeAvailable)shown.push('online');
+  series=view==='single'?shown.map((k,i)=>chooseSeries(run,k,labels[k],i)).filter(s=>s.points.some(p=>p.y!=null)):
+    pool.map((r,i)=>chooseSeries(r,'dev',view==='models'?D.labels[r.model]:'种子 '+r.seed,i));
+  $('chartName').textContent=(view==='single'?'逐轮变化':'开发损失')+' · '+D.tasks[run.task][1];
+  $('legend').innerHTML=series.map(s=>'<span><i style="color:'+s.color+(s.dash?';border-top-style:dashed':'')+'"></i>'+s.title+'</span>').join('')+'<span>◎ 开发最优</span><span>横轴为训练轮次</span>';
+  let slider=$('epochRange');slider.min=ids[0];slider.max=ids.at(-1);slider.step=1;
+  const read=i=>{epoch=ids[i];slider.value=epoch;
+    $('readout').innerHTML='<b>第 '+epoch+' 轮</b>'+series.map(s=>'<span style="color:'+s.color+'">'+s.title+'　<b>'+fmt(s.points[i].y)+'</b></span>').join('');
+    highlight();
+  };
+  let i=ids.indexOf(epoch);read(i);
+  clip=svgChart($('loss'),series,i,$('logaxis').checked,false,read,j=>ids[j]);
+  slider.oninput=()=>clip(Number(slider.value)-ids[0]);
+}
+function drawTrace(){
+  $('step').hidden=!run.steps;if(!run.steps)return;
+  const stride=Number($('window').value),key=$('trace').value;
+  let points=[],dividers=[],z=0;
+  for(const [idx,steps] of run.steps.entries()){
+    if(idx)dividers.push(points.length);
+    for(let k=0;k<steps.length;k+=stride){
+      const data=steps.slice(k,k+stride),token=data.reduce((s,p)=>s+p[0],0),loss=data.reduce((s,p)=>s+p[1],0)/token;
+      const norm=Math.max(...data.map(a=>a[2])),lr=data.at(-1)[3];
+      points.push({start:z+1,end:z+data.length,epoch:idx+1,loss,norm,lr,token,y:({loss,norm,lr})[key]});z+=data.length;
+    }
+  }
+  function read(i){stepIndex=i;const p=points[i];
+    $('stepRead').innerHTML='<b>第 '+p.epoch+' 轮　'+p.start+(p.start!==p.end?' – '+p.end:'')+' 步</b><span>CE　'+fmt(p.loss)+'</span><span>梯度峰值　'+fmt(p.norm,3)+'</span><span>学习率　'+p.lr.toExponential(3)+'</span><span>'+integer(p.token)+' tokens</span>';
+  }
+  stepIndex=Math.min(stepIndex,points.length-1);read(stepIndex);
+  const logTrace=key==='loss'&&points.every(p=>p.loss>0);
+  $('trace').options[0].textContent=logTrace?'在线 CE · 对数轴':'在线 CE';
+  svgChart($('traceGraph'),[{points,color:key==='norm'?colors[1]:colors[2]}],stepIndex,logTrace,true,read,i=>points[i].end,dividers);
+}
+$('inventory').textContent=Object.keys(D.tasks).length+' 个目标　/　'+D.runs.length+' 次训练　/　'+integer(D.runs.reduce((a,r)=>a+r.rows.length,0))+' 条逐轮记录';
+options($('task'),Object.entries(D.tasks).map(([k,v])=>[k,v[0]]),params.get('task'));
+$('task').onchange=()=>{view='single';changeTask($('task').value,null,run.seed)};
+$('seed').onchange=()=>changeTask(run.task,run.model,$('seed').value);
+for(const name of ['show0','logaxis','online'])$(name).onchange=drawLoss;
+for(const name of ['trace','window'])$(name).onchange=()=>{stepIndex=0;drawTrace()};
+$('download').onclick=()=>writeCSV('dualvln_learning.csv',D.runs.flatMap(r=>r.rows.map(x=>({task:r.task,model:r.model,seed:r.seed,...x,selected:+(x.epoch===r.selected),primary:+(x.epoch===r.primary)}))));
+$('downloadSteps').onclick=()=>{let n=0;writeCSV(run.model+'_'+run.seed+'_steps.csv',run.steps.flatMap((e,i)=>e.map(([tokens,nll,gradient,lr],j)=>({epoch:i+1,step:++n,in_epoch:j+1,tokens,nll,ce:nll/tokens,gradient,lr}))))};
+changeTask($('task').value,params.get('model'),params.get('seed'));
+let timer=0;window.onresize=()=>{clearTimeout(timer);timer=setTimeout(()=>{drawLoss();drawTrace()},90)};
+</script>
+</body></html>
