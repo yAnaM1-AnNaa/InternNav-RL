@@ -29,12 +29,22 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--weights', type=Path, required=True)
     parser.add_argument('--instruction', required=True)
+    parser.add_argument('--robust-weights', type=Path, help='Alternative for text without punctuation')
+    parser.add_argument('--confidence', type=Path, help='Calibration JSON for this pair of models')
     args = parser.parse_args()
     torch.set_num_threads(1)
     try:
         with redirect_stdout(sys.stderr):
             from internnav.model.utils.tagged_outline import ContextOutline
-            report = explain(ContextOutline(args.weights), args.instruction)
+            if bool(args.robust_weights) != bool(args.confidence):
+                raise ValueError('Supply both --robust-weights and --confidence to use format selection')
+            if args.confidence:
+                from internnav.model.utils.selective_outline import SelectiveOutline
+                planner = SelectiveOutline(args.weights, args.robust_weights, args.confidence)
+                report = planner.predict(args.instruction)
+                report['probabilities'] = [report['probabilities'][i-1] for i in report['cuts']]
+            else:
+                report = explain(ContextOutline(args.weights), args.instruction)
     except ValueError as exc:
         parser.error(str(exc))
     print(json.dumps(report, ensure_ascii=False, allow_nan=False, indent=2))
