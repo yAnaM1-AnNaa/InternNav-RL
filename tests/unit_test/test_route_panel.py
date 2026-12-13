@@ -108,3 +108,40 @@ def test_interrupted_pair_resumes_the_other_mode_without_repeating(tmp_path):
     file.write_text(json.dumps(item), encoding='utf8')
     with pytest.raises(ValueError, match='Different rollout'):
         run()
+
+
+def test_triplets_score_parent_route_once_and_count_inconsistent_text(tmp_path):
+    from scripts.eval.score_route_panel import robustness
+
+    rows = [dict(scene='A', route='1', part=i+1,
+                 scores={'bounded': dict(success=ref), 'coverage_start': dict(success=arm)})
+            for i, (ref, arm) in enumerate(zip([1, 1, 1], [1, 0, 1]))]
+    report = dict(arms={name: dict(by_scene={'A': dict(success=score)})
+                        for name, score in [('bounded', 1.), ('coverage_start', 2/3)]},
+                  scene_sizes={'A': 3})
+    out = robustness(report, rows, 3)
+    assert out['routes'] == 1
+    assert out['agreement']['bounded']['all_correct'] == 1.
+    assert out['agreement']['coverage_start']['inconsistent'] == 1.
+    with pytest.raises(ValueError, match='partial'):
+        robustness(report, rows[:-1], 3)
+    with pytest.raises(ValueError, match='partial'):
+        robustness(report, rows[:-1]+[rows[0]], 3)
+
+
+def test_panel_scorer_accepts_only_declared_treatment(tmp_path):
+    from scripts.eval.run_route_panel import FEATURES
+    from scripts.eval.score_route_panel import check_conditions, MODES
+
+    spec = dict(seed=42, panel='panel', policies=list(MODES))
+    params = {m: dict(seed=42, dataset='r2r', budget=120, keep_near=False, manifest='raw', panel='panel',
+                      run='run', down_limit=3, protocol=1, model='frozen',
+                      switches=dict(FEATURES, VISUAL_HISTORY_MODE=m, MEMORY_GAIN=None)) for m in MODES}
+    check_conditions(spec, params, 'raw', 'panel', 'run')
+    params['bounded']['switches']['QUERY_ORDER'] = 'prefill'
+    with pytest.raises(ValueError, match='treatment'):
+        check_conditions(spec, params, 'raw', 'panel', 'run')
+    params['bounded']['switches']['QUERY_ORDER'] = 'answer_first'
+    params['bounded']['seed'] = 314
+    with pytest.raises(ValueError, match='settings'):
+        check_conditions(spec, params, 'raw', 'panel', 'run')
