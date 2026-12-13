@@ -11,6 +11,7 @@ import torch
 
 from internnav.model.utils.command_filter import commands
 from internnav.model.utils.lateral_correction import CausalFeatures, LateralCorrector, apply_offsets
+from scripts.eval.analyze_executed_motion import check_control
 from scripts.eval.moving_replay import _arc, _distance, _prefix_error, _sample, _world_path
 from scripts.eval.probe_memory_drift import integrate
 from scripts.eval.replay_command_filter import GRIDS, aggregate
@@ -116,8 +117,9 @@ def assess(key, seq, models, names):
                 pred = f.vector @ controller.weights
                 offsets.setdefault(label, []).append(pred)
                 actual = controller.apply(f.path, poses[i], obs.source, interrupted=obs.reset)
-                if not np.array_equal(actual, apply_offsets(f, pred)) or commands(actual) != expected:
-                    raise ValueError('Online prediction mismatch or changed discrete movement')
+                if not np.array_equal(actual, apply_offsets(f, pred)):
+                    raise ValueError('Online prediction mismatch')
+                check_control(f.path, actual, expected)
                 counts['checks'] += 1
                 counts['changed_curve_'+label] += int(not np.array_equal(actual, f.path))
                 plans[label, sign] = actual
