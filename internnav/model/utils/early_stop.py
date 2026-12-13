@@ -94,3 +94,37 @@ class EarlyStop(MotionPrefix):
         score = float(signals(probs)[self.key])
         return dict(near=float(probs[0]), finish=float(probs[1]), score=score,
                     stop=self.threshold is not None and self.meters[-1] >= 2.-1e-5 and score >= self.threshold)
+
+
+class StopBeforeQuery:
+    """Wrap a navigator. The new decision precedes any access to its next action."""
+
+    def __init__(self, policy, card):
+        self.base = policy
+        self.card = card
+        self.needs_rgb = policy.needs_rgb
+
+    def reset(self, text, seed, *, guide=''):
+        self.base.reset(text, seed, guide=guide)
+        self.gate = EarlyStop(text, self.card)
+        self.previous = None
+        self.step = 0
+        self.cut = None
+
+    @property
+    def nav(self):
+        return self.base.nav
+
+    def act(self, obs, down_view):
+        if obs.index != self.step or self.cut is not None:
+            raise ValueError('Expected the next observation of a running route')
+        if self.previous is not None:
+            self.gate.after(self.previous, obs.distance, obs.collided)
+        decision = self.gate.decide()
+        self.step += 1
+        if decision['stop']:
+            self.cut = obs.index
+            return 'done', dict(early_stop=decision)
+        action, info = self.base.act(obs, down_view)
+        self.previous = action
+        return action, dict(info, early_stop=decision)
