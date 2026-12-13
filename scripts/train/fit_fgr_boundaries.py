@@ -61,7 +61,7 @@ def metadata(rows):
                 keys=sample_hash('/'.join(r['key']) for r in rows))
 
 
-def train(args):
+def load_corpus(args):
     if digest(args.train) != ARCHIVE:
         raise ValueError('Use the registered FGR2R training split')
     starts = read_starts(args.starts)
@@ -79,6 +79,23 @@ def train(args):
     check_splits(training, validation, *held)
     if len(training) < 510 or (metadata(training)['scenes'], metadata(validation)['scenes']) != (45, 4):
         raise ValueError('Unexpected membership of training/dev cohorts')
+    return training, validation, excluded
+
+
+def registered_corpus(args):
+    """Reuse the original FGR2R text controls' membership and exclusions without refitting."""
+    train, dev, excluded = load_corpus(args)
+    frozen = json.loads(args.manifest.read_bytes())
+    if (frozen['archive'] != ARCHIVE or frozen['excluded'] != excluded or
+            frozen['development'] != metadata(dev) or
+            frozen['settings']['large']['sample'] != metadata(train) or
+            frozen['settings']['small']['sample'] != metadata(train[:510])):
+        raise ValueError('Cohort differs from the lexical control')
+    return train, dev
+
+
+def train(args):
+    training, validation, excluded = load_corpus(args)
     report = dict(archive=ARCHIVE, excluded=excluded, development=metadata(validation), settings={})
     print('COUNTS', len(training), len(validation), excluded, flush=True)
     for key, examples in [('small', training[:510]), ('large', training)]:
