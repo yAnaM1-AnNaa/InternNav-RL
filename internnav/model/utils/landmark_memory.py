@@ -90,12 +90,16 @@ def improve_selection(weights, score, chosen, fixed):
 
 class LandmarkMemory:
     """Retain a spatially and visually diverse subset, plus recent subtask boundaries."""
-    def __init__(self, capacity=24, *, coverage=False, keep_start=False, refine=False, match_age=False):
+    def __init__(self, capacity=24, *, coverage=False, keep_start=False, refine=False, match_age=False,
+                 guard=False):
         if capacity < 6:
             raise ValueError('Landmark capacity must be at least six')
         self.capacity = capacity
         self.coverage = coverage
         self.keep_start = keep_start
+        self.guard = guard
+        if guard and (not match_age or capacity > 24):
+            raise ValueError('Guarded retrieval requires age weighting with at most 24 images')
         self.refine = refine
         self.match_age = match_age
         if (refine and not coverage) or (match_age and not refine):
@@ -148,7 +152,9 @@ class LandmarkMemory:
         fixed = len(selected)
         if self.match_age:
             ages = [current_index-v.frame.history_index for v in source]
-            weights, score = age_weights(weights, score, ages)
+            age_w, age_score = age_weights(weights, score, ages)
+            if not self.guard:
+                weights, score = age_w, age_score
         covered = score[:, selected].max(axis=1)
         while len(selected) < budget:
             gain = weights @ np.maximum(0., score - covered[:, None])
@@ -156,7 +162,10 @@ class LandmarkMemory:
             best = int(np.argmax(gain))
             selected.append(best)
             covered = np.maximum(covered, score[:, best])
-        if self.refine:
+        if self.guard:
+            from .guarded_selection import guarded_selection
+            selected = guarded_selection(weights, score, age_w, age_score, selected, fixed)
+        elif self.refine:
             selected = improve_selection(weights, score, selected, fixed)
         return [source[i].frame for i in sorted(selected)]
 

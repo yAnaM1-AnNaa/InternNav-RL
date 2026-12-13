@@ -26,16 +26,17 @@ class VisualHistory:
             raise ValueError('bounded_limit must be in [1, 32]')
         self.bounded_limit = bounded_limit
         mode = os.getenv('INTERNVL_VISUAL_HISTORY_MODE', 'bounded')
-        banks = ('landmark', 'coverage', 'coverage_start', 'coverage_refine', 'coverage_age')
+        banks = ('landmark', 'coverage', 'coverage_start', 'coverage_refine', 'coverage_age', 'coverage_guard')
         if mode not in ('bounded', 'uniform', *banks):
             raise ValueError('INTERNVL_VISUAL_HISTORY_MODE must be bounded, uniform or one of '+', '.join(banks))
         self._bounded = mode != 'uniform'
         self.landmarks = None
         if mode in banks:
             from .landmark_memory import LandmarkMemory
-            refine = mode in ('coverage_refine', 'coverage_age')
+            refine = mode in ('coverage_refine', 'coverage_age', 'coverage_guard')
             self.landmarks = LandmarkMemory(coverage=mode != 'landmark', keep_start=mode == 'coverage_start' or refine,
-                                            refine=refine, match_age=mode == 'coverage_age')
+                                            refine=refine, match_age=mode in ('coverage_age', 'coverage_guard'),
+                                            guard=mode == 'coverage_guard')
         self._recent = deque() if self._bounded else []
         self._archive = []
         self._archive_stride = 1

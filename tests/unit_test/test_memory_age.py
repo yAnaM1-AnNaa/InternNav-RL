@@ -39,7 +39,7 @@ def test_reward_weights_and_no_decline():
         assert weights @ matrix[:, new].max(1) >= weights @ matrix[:, old].max(1)-1.e-12
 
 
-@pytest.mark.parametrize('mode', ('coverage_refine', 'coverage_age'))
+@pytest.mark.parametrize('mode', ('coverage_refine', 'coverage_age', 'coverage_guard'))
 def test_boundary_reservation_and_downward_frames(mode):
     bank = new_bank(mode)
     for i in range(118):
@@ -78,3 +78,27 @@ def test_age_on_actual_queries_excludes_young_and_tilted():
     assert early['age64_matched'] == 1. and early['age64_upright'] == 0.
     late = age_recall(poses, [7, 69], [69], 64)
     assert late['age64_matched'] == 0. and late['age64_any'] == 1.
+
+
+def test_guard_matches_all_subsets_and_preserves_proxy():
+    from itertools import combinations
+    from internnav.model.utils.guarded_selection import guarded_selection
+    rng = np.random.default_rng(552)
+    for _ in range(25):
+        base = rng.uniform(.1, 3., size=10)
+        score = rng.uniform(size=(10, 10))
+        w, ages = age_weights(base, score, list(range(97, 0, -10)))
+        fixed = [9, 0]
+        current = fixed+[2, 3, 4]
+        chosen = guarded_selection(base, score, w, ages, current, 2)
+        legal = [fixed+list(c) for c in combinations(range(1, 9), 3)]
+
+        def all_views(cols):
+            return base @ score[:, cols].max(axis=1)
+
+        feasible = [v for v in legal if all_views(v) >= all_views(current)-1.e-12]
+        expected = max(feasible, key=lambda v: (w @ ages[:, v].max(1), all_views(v)))
+        assert chosen == expected
+    # A fully tied score returns the chronologically earliest available free set.
+    score = np.ones_like(score)
+    assert guarded_selection(base, score, base, score, current, 2) == fixed+[1, 2, 3]

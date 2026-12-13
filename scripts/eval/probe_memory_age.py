@@ -59,12 +59,12 @@ def mean_dict(items):
     return {k: sum(r[k] for r in items)/len(items) for k in items[0]}
 
 
-def retrieve(rgb, poses, condition):
+def retrieve(rgb, poses, condition, names=NAMES):
     if poses.shape != (len(rgb), 3) or not np.isfinite(poses).all():
         raise ValueError('Pose history must match the original route')
     offsets = STRESS[condition]
-    runs = [(bias, integrate(poses, bias), {mode: new_bank(mode) for mode in NAMES}) for bias in offsets]
-    calls = {m: dict(capture_ms=[], query_ms=[]) for m in NAMES}
+    runs = [(bias, integrate(poses, bias), {mode: new_bank(mode) for mode in names}) for bias in offsets]
+    calls = {m: dict(capture_ms=[], query_ms=[]) for m in names}
     probes, thumbnails = [], []
     for t, pixels in enumerate(rgb):
         image = Image.fromarray(pixels).resize((384, 384))
@@ -74,8 +74,8 @@ def retrieve(rgb, poses, condition):
             selected, series = [], defaultdict(list)
         for _, odometry, banks in runs:
             state, ids = None, {}
-            for j in range(len(NAMES)):
-                mode = NAMES[(t+j) % len(NAMES)]
+            for j in range(len(names)):
+                mode = names[(t+j) % len(names)]
                 bank = banks[mode]
                 start = time.perf_counter_ns()
                 current = bank.capture(image, pose=odometry[t])
@@ -136,37 +136,51 @@ def describe(values):
                 p95=float(np.quantile(values, .95)))
 
 
-def evaluate(root, data, group, condition):
-    episodes = data/group/'test.full.jsonl'
+def evaluate(root, data, group, condition, *, guarded=False):
+    names = (*NAMES, 'coverage_guard') if guarded else NAMES
+    section, split = ('g2', group) if group in ('train', 'dev') else (group, 'test')
+    episodes = data/section/(split+'.full.jsonl')
     keys = set()
     for line in episodes.read_text().splitlines():
         task = json.loads(line)
         keys.add((task['scene_id'], str(task['route_id'])))
-    if len(keys) != {'g2': 125, 'g3': 175}[group]:
+    if len(keys) != {'g2': 125, 'g3': 175, 'train': 246, 'dev': 22}[group]:
         raise ValueError('Unexpected route set')
-    dest = root/'memory_age'/group/condition
-    records, times = [], {name: defaultdict(list) for name in NAMES}
+    dest = root/('memory_guard' if guarded else 'memory_age')/group/condition
+    records, times = [], {name: defaultdict(list) for name in names}
     for scene, route in sorted(keys):
         if not scene.isalnum() or not route.isdecimal():
             raise ValueError('Unknown route key')
-        folder = data/{'g2': 'r2', 'g3': 'r3'}[group]/scene/route
+        folder = data/{'g2': 'r2', 'g3': 'r3'}[section]/scene/route
         images = np.load(folder/'rgb.npy', mmap_mode='r', allow_pickle=False)
         with np.load(folder/'state.npz', allow_pickle=False) as f:
             poses = f['poses']
-        samples, running = retrieve(images, poses, condition)
+        samples, running = retrieve(images, poses, condition, names)
         for mode, stats in running.items():
             for k, vals in stats.items():
                 times[mode][k].extend(vals)
         records.append(dict(scene=scene, route=route, frames=len(images), probes=samples))
         if len(records) % 50 == 0:
             print('PROBED', group, condition, len(records), flush=True)
-    result = aggregate(records)
-    if condition == 'clean':
+    result = aggregate(records, names)
+    if guarded and group in LEGACY:
+        prior = root/'memory_age'/group/condition
+        baseline = json.loads((prior/'values.json').read_bytes())
+        for old, new in zip(baseline, records, strict=True):
+            if (old['scene'], old['route']) != (new['scene'], new['route']):
+                raise ValueError('Mismatched held recording')
+            for x, y in zip(old['probes'], new['probes'], strict=True):
+                if x['t'] != y['t'] or any(x['scores'][m] != y['scores'][m] for m in NAMES):
+                    raise ValueError('Mismatched controls on a shared recording')
+                for a, b in zip(x['ids'], y['ids'], strict=True):
+                    if any(a[m] != b[m] for m in NAMES):
+                        raise ValueError('Baseline frame selection changed')
+    if condition == 'clean' and group in LEGACY:
         check = [result[f'age{n}/any_nominal']['means'][m] for n in (64, 1) for m in NAMES[:2]]
         if not np.allclose(check, LEGACY[group], atol=.000051, rtol=0.):
             raise ValueError(f'Did not reproduce previous rounded results {check}')
     write_record(dest/'values.json', records)
-    summary = dict(group=group, mode=condition, methods=list(NAMES), biases=list(STRESS[condition]),
+    summary = dict(group=group, mode=condition, methods=list(names), biases=list(STRESS[condition]),
                    inputs=fingerprint(episodes), values=fingerprint(dest/'values.json'),
                    bootstrap=dict(unit='scene', seed=42, n=5000), metrics=result,
                    runtime={m: {k: describe(v) for k, v in t.items()} for m, t in times.items()})
@@ -174,13 +188,26 @@ def evaluate(root, data, group, condition):
     print('MEASURED', group, condition, result['age64/matched_nominal']['means'], flush=True)
 
 
+def verify_groups(data):
+    taken = set()
+    for section, split, n in [('g2', 'train', 14), ('g2', 'dev', 4), ('g2', 'test', 7), ('g3', 'test', 5)]:
+        lines = (data/section/(split+'.full.jsonl')).read_text().splitlines()
+        scenes = {json.loads(line)['scene_id'] for line in lines}
+        if taken.intersection(scenes) or len(scenes) != n:
+            raise ValueError('Expected the original disjoint recording scenes')
+        taken.update(scenes)
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', type=Path, required=True)
     parser.add_argument('--data', type=Path, required=True)
-    parser.add_argument('--groups', choices=tuple(LEGACY), nargs='+', default=list(LEGACY))
+    parser.add_argument('--groups', choices=(*LEGACY, 'train', 'dev'), nargs='+', default=list(LEGACY))
+    parser.add_argument('--guarded', action='store_true')
     parser.add_argument('--conditions', choices=tuple(STRESS), nargs='+', default=list(STRESS))
     args = parser.parse_args()
+    if args.guarded:
+        verify_groups(args.data)
     for regime in args.conditions:
         for name in args.groups:
-            evaluate(args.root, args.data, name, regime)
+            evaluate(args.root, args.data, name, regime, guarded=args.guarded)
