@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'">
+<title>导航轨迹与拆分误差 · InternNav</title>
+<style>
+:root{--ink:#132f34;--hint:#49646c;--line:#d5ddda;--muted:#f3f5f1;--paper:#fff;--sea:#006952;--sky:#006299;--amber:#a64312;--sans:"Microsoft YaHei UI","PingFang SC","Noto Sans CJK SC",Arial,sans-serif;--mono:Consolas,"DejaVu Sans Mono",monospace}
+*{box-sizing:border-box}body{margin:0;color:var(--ink);background:var(--muted);font:14px/1.55 var(--sans)}
+body,button,input,select{color:var(--ink)}button,input,select{font:inherit;max-width:100%}button,select{cursor:pointer}
+button,select,input[type=search]{border:1px solid #c3cfca;border-radius:7px;background:#fff;padding:6px 10px}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #009d80;outline-offset:3px}
+button:hover:not(:disabled){background:#e9f4f0;border-color:var(--sea)}button:disabled{opacity:.5;cursor:default}
+button.solid,button.solid:hover:not(:disabled){background:var(--ink);color:white;border-color:var(--ink)}
+a{color:var(--sea)}svg{width:100%;display:block;overflow:visible}
+h1,h2,h3,p,ul,ol{margin:0}h1{font-weight:680;font-size:clamp(19px,2vw,27px);letter-spacing:.02em}h2{font-size:16px;font-weight:650}h3{font-size:14px;font-weight:650}
+button,select,.small{font-size:13px}small,.tip{color:var(--hint);font-size:12px;line-height:1.65}code,.number{font:13px var(--mono);letter-spacing:-.01em}
+.muted{color:var(--hint)}.flex,.bar,.top,.nav,.legend{display:flex;align-items:center;gap:10px}.bar,.top{justify-content:space-between}.wrap{flex-wrap:wrap}
+.a,.b{color:var(--sky)}.b{color:var(--amber)}
+.dot{display:inline-block;height:10px;width:10px;border-radius:50%;background:currentColor;margin-right:6px}.b .dot{border-radius:1px;transform:rotate(45deg)}
+[hidden]{display:none!important}
+.page{max-width:1560px;margin:0 auto;padding:0 clamp(14px,2.9vw,46px)}
+header{border-bottom:1px solid #b6d4c2;background:var(--ink);color:#fff}
+.top{min-height:79px;padding-top:13px;padding-bottom:13px}.top small{color:#c4ded3}.top code{color:#8cdebb;letter-spacing:.1em;font-weight:bold;font-size:11px}
+.top .right{text-align:right;font-size:15px;font-weight:550}
+.stats{display:grid;grid-template-columns:1fr 1fr 1.1fr 1.1fr;gap:10px;margin:19px 0}
+.stat{display:flex;align-items:baseline;gap:9px;padding:10px 14px;background:#fff;border:1px solid var(--line);border-radius:10px;flex-wrap:wrap}
+.stat span{font-size:12.5px}.stat b{font:600 21px var(--mono);margin-left:auto}.stat small{width:100%;margin-top:-5px}
+.desk{display:grid;grid-template-columns:minmax(246px,24%) minmax(0,1fr);gap:16px;align-items:start}
+.sidebar,.sheet{background:var(--paper);border:1px solid var(--line);border-radius:12px;min-width:0}
+.sidebar{position:sticky;top:12px;overflow:hidden;padding:15px 13px 12px}
+.sheet{padding:18px clamp(15px,1.65vw,26px)}
+.filters{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin:10px 0}
+.filters *{min-width:0}.filters input,.filters select{width:100%}.wide{grid-column:1/-1}
+#list{max-height:clamp(280px,calc(100vh - 405px),700px);overflow:auto;scrollbar-width:thin;border-top:1px solid var(--line)}
+.case{display:block;padding:11px 9px 12px;width:100%;text-align:left;border:0;border-radius:0;border-bottom:1px solid var(--line);min-width:0}
+.case[aria-current=true]{background:#e2f4ed;box-shadow:inset 3px 0 var(--sea)}
+.case code{font-size:12px;font-weight:bold}.case span.line{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:3px}
+.case .muted{font-size:11px}.case .bar{gap:6px;flex-wrap:wrap}
+.mark{border-radius:4px;background:#eff2f2;color:#466067;font-size:11.5px;padding:2px 6px;white-space:nowrap}
+.mark.good{background:#d8efe7;color:#085640}.mark.warn{background:#fae6d8;color:#8c390b}
+.link{color:var(--sea);padding:1px 4px;border:0;background:transparent}
+.page-turn{padding-top:10px;justify-content:space-between}.page-turn .number{font-size:12px}
+#instruction{font:500 clamp(17px,1.55vw,22px)/1.46 Georgia,"Noto Serif",serif;overflow-wrap:anywhere;margin:12px 0 16px}
+.uid{font:600 13px var(--mono);color:var(--sea)}
+#metadata{font-size:12.5px;color:var(--hint)}#metadata span{margin-right:13px}
+.nav{border-bottom:1px solid var(--line);gap:22px}.nav button{background:transparent;border-radius:0;border:0;border-bottom:3px solid transparent;padding:7px 0;font-weight:700;font-size:15px}
+.nav button[aria-pressed=true]{border-color:var(--sea);color:var(--sea)}
+.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:14px 0}
+.tile{padding:11px 13px;border:1px solid var(--line);border-radius:9px;min-width:0}
+.tile h3{display:flex;align-items:center;flex-wrap:wrap;gap:3px;font-size:14px}
+.tile .mark{margin-left:auto}.details{display:flex;gap:6px 14px;flex-wrap:wrap;font-size:12px;margin:7px 0 1px}
+.details b{font:600 13px var(--mono)}.tile .tip{margin-top:6px}.tile small{display:block}
+.charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:17px;align-items:start}
+.plot{font-size:12px;color:var(--hint);min-width:0;padding-top:3px}.plot h3{color:var(--ink);margin-bottom:6px}
+.plot svg{background:#f7f9f7;border:1px solid #e1e7e3;border-radius:9px;touch-action:pan-y}.plot .tip{margin-top:5px}
+#distance{cursor:crosshair}.tools{padding:10px 0 2px;margin:10px 0;border-top:1px solid var(--line)}
+.tools .flex{gap:7px}.tools button{padding:6px 9px;flex:none;white-space:nowrap}.tools .flex:first-child{flex-wrap:nowrap}.tools label{font-size:12px;color:var(--hint)}.tools input{accent-color:var(--sea)}#time{flex:1 1 80px;min-width:0}
+#cursor{flex:0 0 85px;text-align:right}.shortcuts{margin-top:7px;flex-wrap:wrap}
+.pics{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:5px 0 10px}.photo{min-width:0}figure{margin:0}
+.photo img{display:block;max-width:100%;width:100%;border-radius:9px;aspect-ratio:4/3;object-fit:contain;background:#e8eee9}
+.photo figcaption{font-size:12px;color:var(--hint);margin:4px 0}.feedback{font-size:13px;padding:9px 10px;background:#f2f6f4;border-left:3px solid currentColor;border-radius:2px 7px 7px 2px;overflow-wrap:anywhere}
+.feedback strong{font-weight:650}.feedback div{margin-top:3px;font-size:12px;color:var(--hint)}
+.note{border-left:3px solid #9cb5ad;color:#416066;padding:2px 10px;font-size:12.5px;margin:14px 0 4px}
+#sourceTabs{gap:7px;flex-wrap:wrap;display:flex;margin:16px 0 11px}
+#sourceTabs button[aria-pressed=true]{color:white;background:var(--ink);border-color:var(--ink)}
+#blocks{margin:13px 0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start}
+#blocks section{border-radius:9px;overflow:hidden;background:#f4f7f5;min-width:0;padding:13px}
+#blocks ol{padding-left:25px;margin-top:9px}#blocks li{font-size:15px;line-height:1.5;padding:6px 1px;overflow-wrap:anywhere}
+#blocks li::marker{font:13px var(--mono);color:var(--hint)}#blocks li.diff{background:#ffe4d3;border-radius:5px}
+#lossSummary{margin-top:14px;display:flex;gap:10px 24px;flex-wrap:wrap;padding:13px;background:#eff4f1;border-radius:8px}
+#lossSummary b{display:block;font:600 19px/1.45 var(--mono)}#lossSummary small{font-size:12px}
+.tableHolder{overflow:auto;margin-top:10px}table{font-size:12px;width:100%;text-align:right;border-collapse:collapse;white-space:nowrap}
+th,td{padding:8px 10px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}th:first-child,td:first-child{text-align:left}tr.current{background:#f3f7f4}
+#empty{padding:55px 0;text-align:center}footer{padding:17px 0 24px}footer .tip{max-width:900px}#scriptError{margin:14px;padding:12px;background:#ffe7d8}
+@media(max-width:1060px){.stat{gap:5px}.stat b{font-size:18px}.stat small{margin-top:0}.charts{grid-template-columns:1fr 1fr;gap:10px}.desk{grid-template-columns:235px minmax(0,1fr)}.tile{padding:10px}.sheet{padding:15px}.tip{font-size:11.7px}}
+@media(max-width:880px){.desk{grid-template-columns:1fr}.sidebar{position:static}.filters{grid-template-columns:1.3fr .8fr .8fr 1.2fr .9fr}.wide{grid-column:auto}.top .right{font-size:13px}#list{display:flex;gap:5px;overflow:auto;padding-top:6px}.case{flex:0 0 230px;max-width:85%;border-radius:6px}.page-turn{padding-top:6px}.stat b{margin:0}.stat{flex-direction:column}.stats{margin:12px 0;gap:7px}.filters button{display:none}}
+@media(max-width:650px){.top{display:block}.top .right{text-align:left;margin-top:6px;font-weight:400}.stats{grid-template-columns:1fr 1fr}.stat{padding:9px;gap:2px}.tiles{grid-template-columns:1fr;gap:6px}.charts{grid-template-columns:1fr;gap:12px}.filters{grid-template-columns:1fr 1fr}.wide{grid-column:1/-1}.sidebar{padding:12px}.sheet{padding:12px}.desk{gap:10px}.nav{gap:16px}.nav button{font-size:14px}.tools button{font-size:12px}.tools .flex{flex-wrap:wrap}#time{flex:1 1 80px}#cursor{flex-basis:65px}#blocks{grid-template-columns:1fr}#instruction{font-size:18px}.photo figcaption{font-size:11px}.feedback{font-size:12px;padding:7px}.legend{gap:5px;flex-wrap:wrap}.photo{overflow-wrap:anywhere}.pics{gap:7px}.number{font-size:12px}.filters select,.filters input{font-size:14px}.tools .flex:first-child{flex-wrap:nowrap}.tools .flex:first-child button{padding:4px 7px}.stat small{font-size:11.4px}.case code{font-size:11px}}
+@media print{.sidebar,.tools,.nav,#sourceTabs,button{display:none}.desk{grid-template-columns:1fr}.stats{margin:9px 0}.sheet{border:none}.top{color:var(--ink);background:#fff}.top code,.top small{color:inherit}.page{padding:0}.plots,figure,.tile{break-inside:avoid}}
+</style>
+</head>
+<body>
+<header><div class="page top"><div><code>INTERNNAV　 /　 R2R VAL_UNSEEN</code><h1>路线回放与子任务核对</h1></div>
+<div class="right"><div id="population"></div><small>自建 Habitat-Sim 环境　·　每回合最多 120 步</small></div></div></header>
+<noscript>请允许本地 JavaScript 以查看已保存的评测数据。</noscript>
+<div id="scriptError" hidden role="alert"></div>
+<main class="page">
+<div class="stats" id="stats"></div>
+<div class="desk">
+<aside class="sidebar">
+<div class="bar"><h2>查找指令</h2><button class="link" id="reset">清空筛选</button></div>
+<div class="filters">
+<input type="search" id="find" class="wide" aria-label="按场景、编号、路线或英文内容搜索" placeholder="搜索编号或英文原文">
+<select id="scene" aria-label="场景"><option value="">全部场景</option></select>
+<select id="phrasing" aria-label="同路线的说法"><option value="">全部说法</option></select>
+<select id="filter" class="wide" aria-label="筛选维度">
+<option value="photos">八例含实景截图</option><option value="all">全部指令</option>
+<option value="01">仅覆盖记忆成功</option><option value="10">仅基线成功</option><option value="11">两者都成功</option><option value="00">两者都失败</option>
+<option value="missed">进过范围但未停对</option><option value="active">提前停车改变成败</option>
+<option value="won">LoRA 切分由错变对</option><option value="lost">LoRA 切分由对变错</option>
+<option value="diverge">损失下降却切分退步</option><option value="invalid">LoRA 清单不合规</option>
+<option value="excluded">未计入教师强制损失</option>
+</select>
+<select id="sort" class="wide" aria-label="排序"><option value="uid">案例优先</option><option value="loss">新 LoRA 损失从高到低</option><option value="gain">终点误差改善最多</option><option value="long">起点距离从远到近</option></select>
+</div>
+<div class="bar"><small id="matches" role="status"></small><button id="related" class="link">只看同路线</button></div>
+<div id="list" aria-label="指令列表"></div>
+<div class="flex page-turn"><button id="prevPage">上一页</button><span class="number" id="page"></span><button id="nextPage">下一页</button></div>
+</aside>
+<section class="sheet" id="empty" hidden><h2>未找到匹配的指令</h2><p class="muted">换一个关键词，或清空筛选条件。</p></section>
+<article class="sheet" id="sheet">
+<div class="bar wrap"><span id="uid" class="uid"></span><div class="flex"><button id="prev">上一条</button><button id="next">下一条</button></div></div>
+<div id="metadata"></div><p id="instruction" lang="en"></p>
+<div class="nav"><button id="tabMotion" aria-pressed="true">导航对照</button><button id="tabText" aria-pressed="false">拆分与损失</button></div>
+<div id="motion">
+<div id="cards" class="tiles"></div>
+<div class="charts">
+<div class="plot"><div class="bar"><h3>相对起点的俯视轨迹</h3><small>↑ 起步方向</small></div><svg id="track" viewBox="0 0 420 260" role="img" aria-label="俯视位置与朝向"></svg><p class="tip" id="height"></p></div>
+<div class="plot"><div class="bar"><h3>到目标的测地距离</h3><small>米</small></div><svg id="distance" viewBox="0 0 420 260" role="img" aria-label="随动作步变化的测地距离曲线"></svg><p class="tip">绿区为严格小于 3 米。必须在区内明确停车才成功。</p></div>
+</div>
+<div class="tools">
+<div class="flex"><button class="solid" id="play">播放</button><button id="back" aria-label="上一步">−1</button><button id="ahead" aria-label="下一步">+1</button>
+<input type="range" value="0" min="0" max="120" id="time" aria-label="共同的动作步号"><span id="cursor" class="number"></span></div>
+<div class="flex shortcuts"><button id="diff">首次动作分歧</button><button id="entered">首次到达</button><button id="finish">最终状态</button>
+<label class="flex"><input type="checkbox" id="gate">标出提前停车</label></div>
+</div>
+<div id="signals" class="pics"></div>
+<p class="note" id="explain"></p><p class="note" id="recovery" hidden></p>
+</div>
+<section id="text" hidden>
+<div id="sourceTabs"></div><p id="splitStatus"></p>
+<div id="lossSummary"></div>
+<div id="blocks"></div>
+<h3>同一条指令的各模型结果</h3>
+<div class="tableHolder"><table><thead><tr><th>模型</th><th>全对</th><th>格式</th><th>损失</th><th>分母</th></tr></thead><tbody id="table"></tbody></table></div>
+<p class="note">N1 的损失是用正确历史答案预测下一个 token 的平均交叉熵，含结束符。双向 GRU 的损失是对原文实词间隙计算的平均二元交叉熵。两种数值不能横向排名。所有拆分均按 FGR2R 算法标签评分。</p>
+<p class="note">这里展示同一指令的两项独立评测。导航使用完整原文，未读取该页列出的模型切分或参考子句。</p>
+</section>
+</article>
+</div>
+<footer class="bar wrap"><p class="tip">轨迹和指标来自服务器逐回合记录。按两策略成败分四组，每组选取固定哈希排序前两例展示照片，其余提供完整轨迹。图像及指令限本地研究使用。</p><button id="download" type="button">导出当前记录</button></footer>
+</main>
+<script type="application/json" id="dataset">__DATA__</script>
+<script>__PROGRAM__</script>
+</body>
+</html>
