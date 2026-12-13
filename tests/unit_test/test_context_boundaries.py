@@ -161,3 +161,12 @@ def test_tagged_outline_deploys_with_goal_task_and_rejects_invalid(monkeypatch):
             env.setenv('INTERNVL_'+name, '1')
             with pytest.raises(ValueError):
                 GoalPlanner(agent)
+
+
+def test_canonical_command_spacing_still_checks_words_and_punctuation():
+    from scripts.eval.audit_context_runtime import compare_text
+    assert compare_text('Go left.Stop here.', ['Go left.', 'Stop here.'])
+    assert not compare_text('Go left.  Stop here.', ['Go left.', 'Stop here.'])
+    for changed in (['Go left', 'Stop here.'], ['Goleft.', 'Stop here.'], ['Go right.', 'Stop here.']):
+        with pytest.raises(ValueError):
+            compare_text('Go left.Stop here.', changed)

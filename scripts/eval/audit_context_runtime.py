@@ -3,18 +3,27 @@
 import argparse
 import json
 import platform
+import re
 import time
 from pathlib import Path
 
 import numpy as np
 import torch
 
-from internnav.model.utils.instruction_spans import project
+from internnav.model.utils.instruction_spans import WORD, project
 from internnav.model.utils.route_outline import InvalidOutline
 from internnav.model.utils.tagged_outline import ContextOutline
 from scripts.eval.predict_start_outlines import digest, read_starts
 from scripts.eval.run_interactive import write_record
 from scripts.eval.score_clause_transfer import FROZEN, sample_hash
+
+
+def compare_text(text, commands):
+    """Command boundaries can introduce spaces, for example at a period with no following space."""
+    joined = ' '.join(commands)
+    if WORD.findall(text) != WORD.findall(joined) or re.sub(r'\s+', '', text) != re.sub(r'\s+', '', joined):
+        raise ValueError('Source content changed in runtime')
+    return joined != ' '.join(text.split())
 
 
 def audit(folder, starts, threads=1):
@@ -44,11 +53,10 @@ def audit(folder, starts, threads=1):
         except InvalidOutline:
             commands = []
         elapsed = 1000*(time.perf_counter()-started)
-        if commands and ' '.join(commands) != ' '.join(text.split()):
-            raise ValueError('Source order changed in runtime')
+        spacing = compare_text(text, commands) if commands else False
         frozen = item['cuts']['context']
         actual = project(text, commands) if commands else None
-        rows.append(dict(uid=task['uid'], ms=elapsed, cuts=actual, valid=bool(commands),
+        rows.append(dict(uid=task['uid'], ms=elapsed, added_spaces=spacing, cuts=actual, valid=bool(commands),
                          same=actual == frozen, exact=actual == item['target'], offline=frozen == item['target']))
     n = len(rows)
     offline = sum(r['offline'] for r in rows)
@@ -56,6 +64,7 @@ def audit(folder, starts, threads=1):
         raise ValueError('Previously scored control changed')
     times = [r['ms'] for r in rows]
     summary = dict(n=n, valid=sum(r['valid'] for r in rows), rejected=sum(not r['valid'] for r in rows),
+                   added_spaces=sum(r['added_spaces'] for r in rows),
                    changed_valid=sum(r['valid'] and not r['same'] for r in rows), offline=offline,
                    exact=sum(r['exact'] for r in rows), file_bytes=model.stat().st_size, sha256=digest(model),
                    torch=str(torch.__version__), platform=platform.machine(), threads=torch.get_num_threads(),
