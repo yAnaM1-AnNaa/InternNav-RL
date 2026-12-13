@@ -80,3 +80,29 @@ def test_disable_on_tie():
     row = dict(meters=np.array([2.1]), scene='A', y=np.array([[1, 1]]), cv=dict(history=np.array([[.8, .1]])))
     _, best = tune([row], 'history', 'gain')
     assert best['threshold'] is None and best['calls'] == 0
+
+
+def test_prefix_metrics_keep_actual_cost_and_all_harms():
+    from scripts.eval.interactive_vln import score
+    from scripts.eval.score_early_stop import metrics
+    r = route()
+    r['stats'] = score(r['distances'], 2.5, 'done', 3.)
+    meters, _ = sequence(r)
+    out = metrics(r, 8, meters)
+    assert out['harm'] and out['false_stop'] and out['success'] == 0 and out['path_m'] == 2.
+    assert metrics(r, 10, meters)['earlier'] == 0
+    assert metrics(r, None, meters)['calls'] == 0
+    with pytest.raises(ValueError):
+        metrics(r, len(r['events']), meters)
+    r['stats'] = score([*r['distances'], 3.4], 3.5, 'timeout', 3.)
+    r['events'][-1]['action'] = 'move_forward'
+    assert metrics(r, 10, meters)['saves'] == 1
+
+
+def test_loss_uses_correct_classes():
+    from scripts.eval.score_early_stop import losses
+    y = np.array([[1., 0.], [0., 1.]])
+    p = np.array([[.9, .4], [.1, .6]])
+    data = losses(y, p)
+    assert data['near']['bce'] == pytest.approx(-np.log(.9))
+    assert data['finish']['brier'] == pytest.approx(.4**2)
