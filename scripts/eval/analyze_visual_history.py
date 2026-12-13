@@ -85,9 +85,9 @@ def query_means(rows):
                 support={k: len(v) for k, v in groups.items()})
 
 
-def compare(arms, directory=None, stride=0):
+def compare(arms, directory=None, stride=0, *, modes=MODES):
     """Include the observation on which actions first differ. Do not compare later images."""
-    a, b = (arms[mode] for mode in MODES)
+    a, b = (arms[mode] for mode in modes)
     if (a['task'] != b['task'] or a['seed'] != b['seed'] or a['uid'] != b['uid']
             or len(a['events']) == 0 or len(b['events']) == 0):
         raise ValueError('Incompatible task logs')
@@ -100,10 +100,11 @@ def compare(arms, directory=None, stride=0):
             raise ValueError('Recorded poses differ before any difference in executed actions')
         if stride and i % stride == 0:
             files = []
-            for mode, event in zip(MODES, [left, right], strict=True):
+            for mode, event in zip(modes, [left, right], strict=True):
                 if event.get('rgb') != f'{i:04d}.jpg':
                     raise ValueError('Missing scheduled camera capture')
-                files.append(directory/mode/a['uid']/event['rgb'])
+                base = directory[mode] if isinstance(directory, dict) else directory
+                files.append(base/mode/a['uid']/event['rgb'])
             counts['jpg'] += 1
             counts['jpg_mismatch'] += int(fingerprint(files[0]) != fingerprint(files[1]))
         q1, q2 = (arm.get(i) for arm in queries)
@@ -129,19 +130,19 @@ def compare(arms, directory=None, stride=0):
         first['frames'] is None or first_response < first['frames']))
     result = {}
     for kind, groups in [('all', [x.values() for x in queries]), ('aligned', shared)]:
-        result[kind] = {mode: query_means(group) for mode, group in zip(MODES, groups, strict=True)}
+        result[kind] = {mode: query_means(group) for mode, group in zip(modes, groups, strict=True)}
     return dict(uid=a['uid'], scene=a['task']['scene'], route=a['task']['route'], part=a['part'],
                 first=first, counts=dict(counts), success=trajectory, retrieval=result)
 
 
-def paired_metric(rows, kind, name, *, draws=10000):
+def paired_metric(rows, kind, name, *, draws=10000, modes=MODES):
     """Only paired requests/episodes enter each comparison. Keep counts of missing support."""
     totals, routes = Counter(), defaultdict(list)
     for row in rows:
         values = row['retrieval'][kind]
-        if all(name in values[m]['means'] for m in MODES):
-            routes[row['scene'], row['route']].append([values[m]['means'][name] for m in MODES])
-            for mode in MODES:
+        if all(name in values[m]['means'] for m in modes):
+            routes[row['scene'], row['route']].append([values[m]['means'][name] for m in modes])
+            for mode in modes:
                 totals[mode] += values[mode]['support'][name]
     if not routes:
         return None
@@ -153,11 +154,11 @@ def paired_metric(rows, kind, name, *, draws=10000):
     idx = np.random.default_rng(42).integers(0, len(delta), (draws, len(delta)))
     interval = np.quantile(delta[idx].mean(axis=1), [.025, .975]).tolist() if len(delta) > 1 else None
     return dict(requests=dict(totals), episodes=sum(map(len, routes.values())), routes=len(routes),
-                scenes=len(scenes), macro=dict(zip(MODES, matrix.mean(0).tolist(), strict=True)),
+                scenes=len(scenes), macro=dict(zip(modes, matrix.mean(0).tolist(), strict=True)),
                 difference=float(delta.mean()), ci95=interval)
 
 
-def summarize(rows):
+def summarize(rows, *, modes=MODES):
     if not rows or len({r['uid'] for r in rows}) != len(rows):
         raise ValueError('Need unique nonempty episodes')
     counts = Counter()
@@ -170,8 +171,8 @@ def summarize(rows):
                            quartiles=np.quantile(indices, [.25, .5, .75]).tolist() if indices else None)
     report = {}
     for group in ('all', 'aligned'):
-        names = sorted({key for r in rows for mode in MODES for key in r['retrieval'][group][mode]['means']})
-        report[group] = {k: paired_metric(rows, group, k) for k in names}
+        names = sorted({key for r in rows for mode in modes for key in r['retrieval'][group][mode]['means']})
+        report[group] = {k: paired_metric(rows, group, k, modes=modes) for k in names}
     return dict(episodes=len(rows), counts=dict(counts), divergence=shifts, stats=report,
                 anomalies=[r['uid'] for r in rows if r['counts'].get('unexplained') or
                            r['counts'].get('jpg_mismatch')])
