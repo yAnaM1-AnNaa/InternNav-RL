@@ -220,3 +220,24 @@ def test_tracker_sees_exactly_the_contact_prefix_and_audit_recomputes_probabilit
     after['events'][3]['info']['outline'] = ['Wait.']
     with pytest.raises(ValueError, match='tagger outputs'):
         compare_tracker({'a': reference}, {'a': after}, ['a'])
+
+
+def test_motion_opportunities_count_contact_as_the_preaction_position():
+    from scripts.eval.score_contact_recovery import after_contact
+
+    def row(ds, command, collided, status):
+        events = [dict(action='move_forward', info={}, collided=True)]*2
+        events.append(dict(action=command, info={'queries': [1]}, collided=collided))
+        return dict(task=dict(radius=3.), stats=dict(status=status, success=False, moves=len(ds)-1),
+                    distances=ds, events=events)
+
+    items = dict(a=row([3., 3., 3., 2.8], 'move_forward', False, 'timeout'),
+                 b=row([2., 2., 2., 2.], 'move_forward', True, 'blocked'),
+                 c=row([4., 4., 4.], 'done', False, 'done'))
+    counts = after_contact(items, dict.fromkeys(items, 2))
+    assert counts['post_contact_visit'] == 2
+    assert counts['reached_after_free'] == counts['near_at_trigger'] == counts['new_visit'] == 1
+    assert counts['queried'] == 3
+    assert counts['collided'] == counts['no_forward'] == counts['free'] == 1
+    with pytest.raises(ValueError, match='distance at contact'):
+        after_contact(items, {'c': 3})

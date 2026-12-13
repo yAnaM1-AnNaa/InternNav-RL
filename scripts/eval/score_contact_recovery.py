@@ -112,6 +112,33 @@ def compare_tracker(tagger, tracker, ids):
                 unexpected=sum(not r['changed'] and not r['actions_identical'] for r in rows.values()), cases=rows)
 
 
+def after_contact(rows, cuts):
+    """Describe motion opportunities after contact, including episodes with no translation left."""
+    summary = dict(near_at_trigger=0, post_contact_visit=0, new_visit=0, no_forward=0,
+                   collided=0, free=0, reached_after_free=0, queried=0, done=0, blocked=0,
+                   timeout=0, success=0, other=0)
+    for uid, index in cuts.items():
+        row = rows[uid]
+        distances, radius = row['distances'], row['task']['radius']
+        if not 0 <= index < len(distances) or len(distances) != row['stats']['moves']+1:
+            raise ValueError('Missing distance at contact')
+        near = distances[index] < radius
+        visited = min(distances[index:]) < radius
+        events = row['events'][index:]
+        advance = next((e for e in events if e['action'] == 'move_forward'), None)
+        first = 'no_forward' if advance is None else 'collided' if advance['collided'] else 'free'
+        status = row['stats']['status']
+        summary[first] += 1
+        summary[status if status in ('done', 'blocked', 'timeout') else 'other'] += 1
+        summary['success'] += int(row['stats']['success'])
+        summary['queried'] += int(any(e['info'].get('queries') for e in events))
+        summary['near_at_trigger'] += int(near)
+        summary['post_contact_visit'] += int(visited)
+        summary['new_visit'] += int(not near and visited)
+        summary['reached_after_free'] += int(first == 'free' and not near and visited)
+    return summary
+
+
 def signature(folder, group):
     h = hashlib.sha256()
     for uid in sorted(group):
@@ -189,6 +216,10 @@ def batch(root, archive, label, refs, *, inputs_only=False):
             retained=sum(v['source_success'] and v['success'] for v in triggered),
             failed_over=sum(v['source_success'] and not v['success'] for v in triggered))
     contrast = summarize({k: arms[k] for k in ('tagger', 'tracker')}, references=refs)
+    cuts = {k: v['index'] for k, v in details['restart'].items()}
+    report['after_contact'] = {a: after_contact(g, cuts) for a, g in arms.items()}
+    if len({r['near_at_trigger'] for r in report['after_contact'].values()}) != 1:
+        raise ValueError('Trigger positions disagree across arms')
     report.update(paired_vs_restart=restart['paired'], hashes=hashes, paired_vs_tagger=contrast['paired'],
                   tracker_check=compare_tracker(arms['tagger'], arms['tracker'], identities),
                   triggered=len(identities), triggered_base_success=sum(int(base[k]['stats']['success']) for k in identities))
