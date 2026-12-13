@@ -9,7 +9,9 @@ import time
 from dataclasses import asdict
 from pathlib import Path
 
+from internnav.model.utils.visual_history import VisualHistory
 from scripts.eval.habitat_lab_bridge import LabBridge, LabLimit
+from scripts.eval.history_audit import inspect_history
 from scripts.eval.interactive_vln import MOVES, Observation, route_episodes, score
 from scripts.eval.route_panel import check_row, read_panel, write_once
 from scripts.eval.run_interactive import fingerprint, flags, save_frame, write_record
@@ -61,6 +63,8 @@ class TrackingPolicy:
     def reset(self, instruction, seed):
         self.instruction = instruction
         self.nav.reset(seed)
+        # The default bank caps S2 at five images even when an agent requests eight.
+        self.nav.agent._visual_history = VisualHistory(bounded_limit=self.nav.agent.num_history)
 
     def act(self, obs, down_view):
         info = {}
@@ -150,7 +154,7 @@ def settings(args, raw):
     runtime = run_identity(args.maps, args.model, dict(torch=str(torch.__version__),
                                                       transformers=transformers.__version__))
     runtime['native_code'] = {s: fingerprint(Path(__file__).with_name(s))
-                              for s in ('run_lab_panel.py', 'habitat_lab_bridge.py')}
+                              for s in ('run_lab_panel.py', 'habitat_lab_bridge.py', 'history_audit.py')}
     return dict(runtime=runtime, native=NATIVE, pin=PIN, mode=args.mode, settings=MODES[args.mode],
                 manifest=raw, panel=fingerprint(args.panel), seed=42)
 
@@ -167,11 +171,13 @@ def collect(args, lab, spec, ordered, params, policy):
             r = json.loads(dest.read_bytes())
             check_row(r, task, part, rank, args.mode, params)
             verify_measures(r)
+            inspect_history(r, params['history'])
             reused += 1
             continue
         capture = save_frame(dest.with_suffix(''), args.capture_stride) if args.capture_stride else None
         begin = time.monotonic()
         r = rollout(lab, task, policy, budget=params['budget'], capture=capture)
+        inspect_history(r, params['history'])
         verify_bank(policy.nav.agent._visual_history, 'bounded')
         if policy.nav.agent.num_history != params['history']:
             raise RuntimeError('History budget changed')

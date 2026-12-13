@@ -131,8 +131,10 @@ def test_data_identity_and_sensor_conventions(tmp_path):
 
 
 def test_tracking_policy_only_converts_an_explicit_stop():
-    policy = TrackingPolicy(SimpleNamespace(reset=lambda seed: None, move=lambda *x: 'stop'))
+    nav = SimpleNamespace(agent=SimpleNamespace(num_history=8), reset=lambda seed: None, move=lambda *x: 'stop')
+    policy = TrackingPolicy(nav)
     policy.reset('Go straight.', 42)
+    assert nav.agent._visual_history.bounded_limit == 8
     assert policy.act(None, None) == ('done', {})
     policy.nav.move = lambda *x: 'move_forward'
     assert policy.act(None, None) == ('move_forward', {})

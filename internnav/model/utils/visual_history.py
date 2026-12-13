@@ -21,7 +21,10 @@ class VisualHistory:
     _RECENT_LIMIT = 32
     _ARCHIVE_LIMIT = 64
 
-    def __init__(self):
+    def __init__(self, *, bounded_limit=5):
+        if type(bounded_limit) is not int or not 1 <= bounded_limit <= self._RECENT_LIMIT:
+            raise ValueError('bounded_limit must be in [1, 32]')
+        self.bounded_limit = bounded_limit
         mode = os.getenv('INTERNVL_VISUAL_HISTORY_MODE', 'bounded')
         if mode not in ('bounded', 'uniform', 'landmark', 'coverage', 'coverage_start'):
             raise ValueError('INTERNVL_VISUAL_HISTORY_MODE must be bounded, uniform, landmark, coverage or coverage_start')
@@ -89,11 +92,11 @@ class VisualHistory:
             start = 0
             history = []
             if self._bounded:
-                num_history = min(num_history, 5)
+                num_history = min(num_history, self.bounded_limit)
         else:
             start = anchor.history_index + (not anchor.look_down)
             history = [anchor]
-            num_history = min(num_history, 4)
+            num_history = min(num_history, self.bounded_limit - 1 if self._bounded else 4)
 
         end = current.history_index
         if self._bounded:
