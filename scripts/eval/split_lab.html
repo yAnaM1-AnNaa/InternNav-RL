@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>指令拆分 · DualVLN</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#163137;--muted:#4f6770;--sea:#00665e;--border:#cddedc;--mist:#e6f3ee}
+body{background:#f2f5f4;color:var(--ink);margin:0;font:15px/1.6 "Segoe UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1160px,94%);margin:24px auto 48px}
+header,.line,.tools{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px 16px}
+header{margin-bottom:18px}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(26px,3vw,36px);letter-spacing:-.03em}
+h2{font-size:21px}h3{font-size:16px}
+a,b,.tag,li::marker{font-weight:650;color:var(--sea)}
+.tag,code{font:600 13px/1.6 Consolas,monospace;overflow-wrap:anywhere}
+section{padding:22px;background:white;border:1px solid var(--border);border-radius:15px;margin-bottom:18px}
+p,small,footer,label{color:var(--muted);font-size:14px}
+button,input,select,textarea{background:white;border:1px solid #aec6c4;color:var(--ink);font:inherit;max-width:100%;padding:7px 12px;border-radius:8px}
+button,select,summary{cursor:pointer}button{color:var(--sea);font-weight:600}
+button:hover{background:var(--mist)}button:disabled{opacity:.5;cursor:auto}
+textarea{display:block;width:100%;min-height:74px;resize:vertical;margin:12px 0;font:16px/1.5 "Segoe UI",sans-serif}
+:focus-visible{outline:3px solid #008cab;outline-offset:2px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.chips span{background:var(--mist);border-left:3px solid var(--sea);padding:5px 10px;border-radius:4px;overflow-wrap:anywhere}
+.tools{justify-content:flex-start;margin:16px 0}.tools input{flex:1;min-width:165px}
+nav{display:flex;gap:8px;align-items:center}
+#case{display:grid;grid-template-columns:minmax(164px,24%) 1fr;gap:20px;align-items:center;padding:18px 0}
+img{width:100%;height:auto;border-radius:10px;display:block;background:var(--mist)}
+#original{margin:8px 0 16px;font-size:18px;color:var(--ink);overflow-wrap:anywhere}
+#panels{display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr))}
+article{border:1px solid var(--border);border-radius:10px;padding:13px 16px}
+ol{margin:10px 0 0;padding-left:24px}li{padding-left:4px;overflow-wrap:anywhere;white-space:pre-wrap}
+.bad{color:#984807}.good{color:var(--sea)}[hidden]{display:none!important}
+@media(max-width:680px){#case,#panels{grid-template-columns:1fr}section{padding:15px}img{width:min(100%,270px)}.tools>*{width:100%}nav{justify-content:space-between}}
+</style>
+</head>
+<body>
+<main>
+<header>
+ <div><div class="tag">DUALVLN　/　03　·　FGR2R</div><h1>英文导航指令拆分</h1></div>
+ <a href="index.html#evidence">返回导航实验复核</a>
+</header>
+<section>
+ <div class="line"><h2>试拆一条指令</h2><b id="count" aria-live="polite"></b></div>
+ <p>文本分类器在浏览器内运行。可输入最多 1,000 个英文 ASCII 字符，原文最多分成 6 段。</p>
+ <textarea maxlength="1000" id="text" lang="en" aria-label="输入英文指令" spellcheck="false">Exit the bedroom and turn left. Walk down the hall, then stop by the stairs.</textarea>
+ <div class="chips" id="live" lang="en" aria-live="polite"></div>
+</section>
+<section>
+ <div class="line"><h2>逐条检查已记录的预测</h2><span id="summary" class="tag"></span></div>
+ <p>起点图与 LoRA 生成结果来自离线记录。预留组已用于拆分分析。整条匹配要求所有子句边界与参考一致。</p>
+ <div class="tools">
+  <select id="group" aria-label="样本范围"><option value="held">预留路线</option><option value="all">全部路线</option><option value="prior">早期交互路线</option></select>
+  <select id="filter" aria-label="投票效果"><option value="all">所有预测</option><option value="help">投票后切对</option><option value="hurt">投票后切错</option><option value="miss">两者均有误</option><option value="both">两者均匹配</option><option value="fallback">原文清单无法投票</option></select>
+  <input type="search" id="query" placeholder="按英文、路线或样本 ID 搜索" aria-label="搜索记录">
+  <nav><button id="prev">上一条</button><small id="number" aria-live="polite"></small><button id="next">下一条</button></nav>
+ </div>
+ <p id="empty" hidden>当前筛选下没有记录。请更改条件或清空搜索框。</p>
+ <div id="record">
+  <div id="case">
+   <img id="photo" width="320" height="240" alt="该指令起始位置的相机画面">
+   <div><div class="tag" id="identity"></div><p id="original" lang="en"></p>
+    <div class="line"><button id="use">送入上方文本分类器</button>
+    <label>查看投票来源　<select id="source"></select></label></div>
+   </div>
+  </div>
+  <div id="panels"></div>
+ </div>
+</section>
+<footer>按原始边界比较，未额外修正终点动词。筛选与顶部统计固定使用原文监督 LoRA，切换投票来源只更改当前样本的对照。参考子句按词标注，大小写与空格可能有差异。<br>分类器 SHA-256　<code id="digest"></code></footer>
+</main>
+<script id="dataset" type="application/json">__SPLIT_LAB__</script>
+<script>
+'use strict'
+const lab=JSON.parse(document.getElementById('dataset').textContent)
+const el=id=>document.getElementById(id)
+const same=(a,b)=>a.length===b.length&&a.every((v,i)=>v===b[i])
+const joins=new Set(['and','then','again'])
+const verbs=new Set('go walk turn enter exit take pass continue move make head cross follow leave stop wait'.split(' '))
+const model=lab.model
+const cutoff=Math.log(model.threshold/(1-model.threshold))
+function tokens(text){
+ return Array.from(text.matchAll(/[A-Za-z0-9]+/g),m=>({start:m.index,end:m.index+m[0].length,word:m[0].toLowerCase(),capital:/^[A-Z]/.test(m[0])}))
+}
+function spans(text,cuts){
+ const all=tokens(text),content=all.map((_,i)=>i).filter(i=>!joins.has(all[i].word))
+ const offsets=[0,...cuts.map(k=>all[content[k-1]+1].start),text.length]
+ return offsets.slice(1).map((end,i)=>text.slice(offsets[i],end))
+}
+// Mirror BoundaryModel on ASCII input. Recorded LoRA votes stay with their own sample.
+function classify(text,votes=null){
+ const ts=tokens(text).filter(t=>!joins.has(t.word)), candidates=[]
+ for(let i=1;i<ts.length;i++){
+  const t=ts[i],word=t.word,prior=ts[i-1],fragment=text.slice(prior.end,t.start).toLowerCase()
+  const gap=(fragment.match(/[.,;!?]|\w+/g)||[]).join(' ')
+  const row={}
+  for(let j=-2;j<=2;j++)row['word'+j]=ts[i+j]?.word??'#'
+  Object.assign(row,{previous_pair:prior.word+'|'+word,start_pair:word+'|'+row.word1,
+    gap,gap_word:gap+'|'+word,capital:t.capital,punct:/[.!?]/.test(fragment),
+    position:i/ts.length,before_verb:verbs.has(word)})
+  let score=model.intercept
+  for(const [key,value] of Object.entries(row)){
+   const symbolic=typeof value==='string'
+   score+=(model.weights[symbolic?key+'='+value:key]??0)*(symbolic?1:Number(value))
+  }
+  if(votes!==null)score+=votes.includes(i)?Math.LN2:-Math.LN2
+  if(score>=cutoff)candidates.push({score,i})
+ }
+ return candidates.sort((a,b)=>b.score-a.score||a.i-b.i).slice(0,5).map(v=>v.i).sort((a,b)=>a-b)
+}
+function node(parent,name,content,cls=''){
+ const out=document.createElement(name)
+ out.textContent=content
+ out.className=cls
+ parent.append(out)
+ return out
+}
+function preview(){
+ const s=el('text').value
+ el('live').replaceChildren()
+ if(!/[a-z0-9]/i.test(s)||s.length>1000||s.includes('<|')||/[^\x20-\x7e\r\n\t]/.test(s)){
+  el('count').textContent='请输入英文导航指令'
+  return
+ }
+ const parts=spans(s,classify(s))
+ el('count').textContent=parts.length+' 段'
+ for(const part of parts)node(el('live'),'span',part)
+}
+const labels={source:'原文监督 LoRA',original:'初版清单 LoRA',gray:'原文监督 LoRA · 灰图',
+              fgr:'子句监督 LoRA',fgr_gray:'子句监督 LoRA · 灰图'}
+const outcomes=r=>{
+ const right=same(r.target,r.cuts), voted=same(r.target,r.proposals.source.cuts)
+ return right?(voted?'both':'hurt'):(voted?'help':'miss')
+}
+let selected=[],pos=0
+function render(){
+ const r=selected[pos]
+ el('number').textContent=(r?pos+1:0)+' / '+selected.length
+ el('prev').disabled=pos===0
+ el('next').disabled=pos+1>=selected.length
+ el('record').hidden=!r
+ el('empty').hidden=!!r
+ if(!r)return
+ el('identity').textContent=r.id+'　·　路线 '+r.route+'　·　'+(r.held?'预留':'早期交互')
+ el('photo').src='data:image/jpeg;base64,'+lab.photos[r.photo]
+ el('original').textContent=r.text
+ const source=el('source'),saved=source.value
+ source.replaceChildren()
+ for(const id of Object.keys(r.proposals))node(source,'option',labels[id]??id).value=id
+ source.value=Object.hasOwn(r.proposals,saved)?saved:'source'
+ const p=r.proposals[source.value]
+ el('panels').replaceChildren()
+ function panel(title,lines,note,style=''){
+  const paper=node(el('panels'),'article','')
+  const heading=node(paper,'div','','line')
+  node(heading,'h3',title)
+  node(heading,'small',note,style)
+  const list=node(paper,'ol','')
+  list.lang='en'
+  for(const line of lines||[])node(list,'li',line)
+  if(!lines?.length)node(paper,'p','未生成可解析的清单，沿用纯文本切点。')
+ }
+ function compare(title,cuts){
+  const match=same(cuts,r.target)
+  panel(title,spans(r.text,cuts),match?'边界完全匹配':'边界有差异',match?'good':'bad')
+ }
+ panel('FGR2R 参考子句',r.ref,r.ref.length+' 段')
+ panel('LoRA 原始清单',p.steps,p.votes===null?'回退至文本':'已投票')
+ compare('纯文本分类器',r.cuts)
+ compare('文本分类器 + 清单投票',p.cuts)
+}
+function update(){
+ const subset=el('group').value,filter=el('filter').value,q=el('query').value.trim().toLowerCase()
+ const cohort=lab.rows.filter(r=>subset==='all'||r.held===(subset==='held'))
+ const pct=n=>(100*n/cohort.length).toFixed(2)+'%'
+ const correct=cohort.filter(r=>same(r.cuts,r.target)).length
+ const guided=cohort.filter(r=>same(r.proposals.source.cuts,r.target)).length
+ el('summary').textContent=cohort.length.toLocaleString('en-US')+' 条　·　文本 '+pct(correct)+'　→　原文投票 '+pct(guided)
+ selected=cohort.filter(r=>(filter==='all'||filter===outcomes(r)||(filter==='fallback'&&r.proposals.source.votes===null))
+    &&(!q||[r.id,r.route,r.text].some(v=>String(v).toLowerCase().includes(q))))
+ pos=0
+ render()
+}
+el('text').oninput=preview
+el('use').onclick=()=>{el('text').value=selected[pos].text;preview();el('text').focus()}
+el('query').oninput=update
+el('group').onchange=el('filter').onchange=update
+el('source').onchange=render
+el('next').onclick=()=>{if(pos+1<selected.length){pos++;render()}}
+el('prev').onclick=()=>{if(pos>0){pos--;render()}}
+el('digest').textContent=lab.sha256
+preview()
+update()
+</script>
+</body>
+</html>

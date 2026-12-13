@@ -152,6 +152,18 @@ def audit_tables(records):
                      f"{counts['outline']['end_lost']} → {counts['trained']['end_lost']} / {counts['trained']['end_present']}"])
     table('原文拆分', '保持原文的派生参考。比较文本分类器和原文监督 LoRA 辅助切分，均保留终点动词。最后一列单独检查原始生成清单，未做原文回填。',
           ['组别', '指令', '文本完全匹配', '辅助完全匹配', '百分点差 [95% 区间]', '终点词遗漏，旧 → 新'], rows)
+    if 'fgr_compare' in extra and 'transfer' in extra:
+        rows = []
+        for label, source, base, guided in (
+                ('冻结迁移', 'transfer', 'lexical_attach', 'source_attach'),
+                ('同口径训练后', 'fgr_compare', 'large_attach', 'large_guided')):
+            group = extra[source]['held']
+            score = group['route_macro']
+            delta = group['paired'][guided + '_minus_' + base]['complete']
+            rows.append([label, group['routes'], group['instructions'], pct(score[base]['complete']),
+                         pct(score[guided]['complete']), diff(delta), pct(score[guided]['boundary_f1'])])
+        table('FGR2R 原始子句', '同一批预留路线，每条三种说法。两组都对终点动词做相同修正。第二组在看到迁移结果后用训练分区重新拟合文本分类器。两组使用相同的原文清单 LoRA。评价只涉及拆分。',
+              ['对照', '路线', '指令', '文本完全匹配', '辅助完全匹配', '差值与 95% 区间，百分点', '辅助边界 F1'], rows)
     if 'drift' in extra:
         rows = []
         for label, metric in [('远期覆盖', 'age64/nominal'), ('全历史覆盖', 'age1/nominal'), ('远期灰度误差', 'age64/l1')]:
@@ -192,8 +204,10 @@ def build(root, manifest, report_path, *, summary_only=False):
     data = dict(groups=groups, replay=offline_checks(records), diagnostics=audit_tables(records), summary=summary_only)
     if not summary_only:
         data['subtasks'] = (root/'subtasks.html').is_file()
+        data['split_lab'] = (root/'split_lab.html').is_file()
         data['weights'] = {}
-        for name in ('full.pt', 'outline.pt', 'source_outline.pt', 'boundary.json'):
+        for name in ('full.pt', 'outline.pt', 'source_outline.pt', 'boundary.json',
+                     'fgr_split/small.json', 'fgr_split/large.json'):
             if (root/name).is_file():
                 digest = hashlib.sha256((root/name).read_bytes()).hexdigest()
                 if digest != records['weight_sha256'].get('round3/' + name):

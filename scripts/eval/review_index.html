@@ -54,7 +54,7 @@ td,th{padding:6px}footer{font-size:12px}}
 <main>
 <header class="top">
  <div><div class="mono">DUALVLN　/　03　·　2026.12.13</div><h1>导航实验复核</h1></div>
- <nav aria-label="实验内容"><a href="#evidence">三项能力</a><a id="subtasks" href="subtasks.html" hidden>查看拆分</a><a href="#notes">使用说明</a></nav>
+ <nav aria-label="实验内容"><a href="#evidence">三项能力</a><a id="subtasks" href="subtasks.html" hidden>查看拆分</a><a id="lab" href="split_lab.html" hidden>试拆指令</a><a href="#notes">使用说明</a></nav>
 </header>
 <section id="rollouts" aria-labelledby="rt">
  <div class="row"><h2 id="rt">闭环导航</h2><a id="open" class="jump" hidden>查看轨迹 ↗</a></div>
@@ -223,6 +223,7 @@ function evidence(){
  const tags={main:'7 场景 / 种子 42',held:'5 场景 / 种子 314',r314:'7 场景 / 种子 314'}
  for(const r of motion)add('p',meta,tags[r.tag]+' · '+r.n+' 对，衔接差 '+signed(1000*(r.score-r.base))+' mm，专家误差差值 '+signed(1000*r.expert)+' mm。','sub')
  el('subtasks').hidden=!info.subtasks
+ el('lab').hidden=!info.split_lab
  for(const [key,text,hash] of [
   ['ce_order','查询顺序改变后受阻','#8194nk5LbLH/730,answer,16'],
   ['ce_limited','方向约束后失去到达 A','#8194nk5LbLH/919,limited,16'],
@@ -234,7 +235,8 @@ function evidence(){
  for(const [file,digest] of Object.entries(info.weights||{})){
   el('weights').hidden=false
   const row=add('div',el('files'),'')
-  const label={'full.pt':'逐步 LoRA','outline.pt':'起点清单 LoRA','source_outline.pt':'原文监督 LoRA','boundary.json':'文本分类器'}
+  const label={'full.pt':'逐步 LoRA','outline.pt':'起点清单 LoRA','source_outline.pt':'原文监督 LoRA','boundary.json':'文本分类器',
+   'fgr_split/small.json':'FGR2R 分类器 · 510 条','fgr_split/large.json':'FGR2R 分类器 · 10,490 条'}
   add('a',row,label[file]+'　'+file).href=file
   add('code',row,'　'+digest)
  }
