@@ -179,3 +179,44 @@ def test_recovery_cannot_modify_an_untriggered_episode():
     after['events'][0]['info'] = {'instruction': 'changed'}
     with pytest.raises(ValueError, match='non-triggered'):
         audit_branch(before, after, 'restart', LENGTHS)
+
+
+def test_tracker_sees_exactly_the_contact_prefix_and_audit_recomputes_probabilities():
+    from scripts.eval.interactive_policy import Hierarchy
+    from scripts.eval.score_contact_recovery import audit_branch, compare_tracker
+
+    class Tracker:
+        mode = 'history'
+        lengths = LENGTHS
+
+        def reset(self):
+            self.seen = []
+
+        def observe(self, pose):
+            self.seen.append(pose)
+
+        def predict(self, steps):
+            assert len(self.seen) == 4
+            return dict(index=1, probabilities=[.2, .8])
+
+    task = Episode('a', '1', (0., 0., 0.), 0., (0., 0., -8.), 'Walk. Stop by the door.', 3.)
+    cfg = dict(protocol=1, seed=42, budget=12, manifest='x', keep_near=False, dataset='r2r')
+    before = run_episode(Simulator(), task, Hierarchy(Nav(), 'direct'), seed=42, budget=12)
+    before.update(config=cfg, elapsed_s=.1, rank=1, arm='direct')
+    options = dict(planner=lambda *args: ['Walk.', 'Stop by the door.'], lengths=LENGTHS)
+    reference = fork(Simulator(), before, task, Nav(), dict(cfg, recovery='tagger'), 'tagger', **options)
+    model = Tracker()
+    after = fork(Simulator(), before, task, Nav(), dict(cfg, recovery='tracker'), 'tracker', tracker=model, **options)
+    assert model.seen == [e['pose'] for e in before['events'][:4]]
+    info = audit_branch(before, after, 'tracker', LENGTHS, tracker=Tracker())
+    assert info['changed'] and info['skipped'] == 1
+    paired = compare_tracker({'a': reference}, {'a': after}, ['a'])
+    assert paired['changed'] == 1 and paired['different_actions'] == 0
+    with pytest.raises(ValueError, match='progress tracker'):
+        audit_branch(before, after, 'tracker', LENGTHS)
+    after['events'][3]['info']['recovery']['step_probabilities'][0] += .01
+    with pytest.raises(ValueError, match='probabilities'):
+        audit_branch(before, after, 'tracker', LENGTHS, tracker=Tracker())
+    after['events'][3]['info']['outline'] = ['Wait.']
+    with pytest.raises(ValueError, match='tagger outputs'):
+        compare_tracker({'a': reference}, {'a': after}, ['a'])

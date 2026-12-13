@@ -16,14 +16,14 @@ from scripts.eval.summarize_interactive import metrics, read_arm, summarize
 
 # Numbers fixed in round4_recovery.md, prior to running any of the recovery policies.
 GROUPS = dict(first=('ce_answer', 0, 6, 66, 20), second=('ce_extra_answer', 6, 12, 60, 14))
-ARMS = ('restart', 'resume', 'matched', 'tagger')
+ARMS = ('restart', 'resume', 'matched', 'tagger', 'tracker')
 
 
 def clean_events(events):
     return [{k: v for k, v in event.items() if k != 'rgb'} for event in events]
 
 
-def audit_branch(before, after, name, lengths):
+def audit_branch(before, after, name, lengths, *, tracker=None):
     if (name not in ARMS or after['arm'] != name or after['timing_available'] is not False or
             any(before[k] != after[k] for k in ('uid', 'seed', 'rank', 'task'))):
         raise ValueError('Branch identity changed')
@@ -60,8 +60,23 @@ def audit_branch(before, after, name, lengths):
     skip = 0
     if has_outline:
         steps = parse_outline(json.dumps(info['outline'], ensure_ascii=False))
-        skip = progress(steps, lengths, traveled)
+        if name == 'tracker':
+            if tracker is None or tracker.mode != 'history' or tracker.lengths != lengths:
+                raise ValueError('Missing or incorrect progress tracker')
+            tracker.reset()
+            for event in events[:index+1]:
+                tracker.observe(event['pose'])
+            predicted = tracker.predict(steps)
+            values = rec.get('step_probabilities', ())
+            if len(values) != len(steps) or any(
+                    not math.isclose(p, q, abs_tol=1e-6) for p, q in zip(predicted['probabilities'], values)):
+                raise ValueError('Step probabilities changed')
+            skip = predicted['index']
+        else:
+            skip = progress(steps, lengths, traveled)
         command = ' '.join(steps[skip:])
+    if ('step_probabilities' in rec) != (name == 'tracker' and has_outline):
+        raise ValueError('Unexpected probability record')
     if (rec['direction'] != rotation or not math.isclose(rec['moved_m'], traveled, abs_tol=1e-5)
             or rec['skipped'] != skip or command != rec['instruction']):
         raise ValueError('Command suffix changed or progress mismatch')
@@ -77,6 +92,24 @@ def audit_branch(before, after, name, lengths):
                 changed=' '.join(command.split()) != ' '.join(raw.split()), direction=rotation,
                 source_success=bool(before['stats']['success']), success=bool(after['stats']['success']),
                 s2_change=metrics(after)['s2']-metrics(before)['s2'])
+
+
+def compare_tracker(tagger, tracker, ids):
+    """Check the same tagger, suffix choice and exact post-trigger action repeatability."""
+    rows = {}
+    for key in sorted(ids):
+        a, b = tagger[key]['events'], tracker[key]['events']
+        i, j = (next(e['info'] for e in seq if 'recovery' in e['info']) for seq in (a, b))
+        if i.get('outline') != j.get('outline') or i.get('outline_error') != j.get('outline_error'):
+            raise ValueError('Mismatched tagger outputs in progress comparison')
+        different = i['recovery']['instruction'] != j['recovery']['instruction']
+        same = [e['action'] for e in a] == [e['action'] for e in b]
+        rows[key] = dict(changed=different, actions_identical=same,
+                         tagger_skipped=i['recovery']['skipped'], tracker_skipped=j['recovery']['skipped'],
+                         tagger_success=tagger[key]['stats']['success'], tracker_success=tracker[key]['stats']['success'])
+    return dict(changed=sum(r['changed'] for r in rows.values()),
+                different_actions=sum(not r['actions_identical'] for r in rows.values()),
+                unexpected=sum(not r['changed'] and not r['actions_identical'] for r in rows.values()), cases=rows)
 
 
 def signature(folder, group):
@@ -103,12 +136,21 @@ def batch(root, archive, label, refs, *, inputs_only=False):
     training = json.loads(progress_file.read_bytes())['training']
     if set(training['scenes']) & {v['task']['scene'] for v in base.values()}:
         raise ValueError('Training and recovery scenes overlap')
+    from internnav.model.utils.step_progress import StepTracker
+    weights = root/'progress/history.pt'
+    fitted = json.loads((root/'progress/training.json').read_bytes())
+    if fitted['methods']['history']['sha256'] != fingerprint(weights) or training != fitted['prior']:
+        raise ValueError('Changed tracker training or distance model')
+    tracker = StepTracker.load(weights)
     configs = {}
     for name in ARMS:
         config = dict(scenario, recovery=name, derived_from='direct', direct_sha256=original)
         if name in paths:
             key, path = paths[name]
             config.update({key: fingerprint(path), 'progress': fingerprint(progress_file)})
+        if name == 'tracker':
+            config.update(context_tagger=fingerprint(root/'context/context.pt'), step_tracker=fingerprint(weights),
+                          progress=fingerprint(progress_file))
         configs[name] = config
     if inputs_only:
         print(label, len(base), len(identities), original)
@@ -126,7 +168,7 @@ def batch(root, archive, label, refs, *, inputs_only=False):
         for uid, record in comparison.items():
             if record['config'] != configs[name]:
                 raise ValueError('Controller, adapter or original rollout changed')
-            detail = audit_branch(base[uid], record, name, training['distances'])
+            detail = audit_branch(base[uid], record, name, training['distances'], tracker=tracker)
             if detail is not None:
                 details[name][uid] = detail
         if details[name].keys() != identities:
@@ -146,7 +188,9 @@ def batch(root, archive, label, refs, *, inputs_only=False):
             changed=sum(v['changed'] for v in triggered), s2_change=sum(v['s2_change'] for v in triggered),
             retained=sum(v['source_success'] and v['success'] for v in triggered),
             failed_over=sum(v['source_success'] and not v['success'] for v in triggered))
-    report.update(paired_vs_restart=restart['paired'], hashes=hashes,
+    contrast = summarize({k: arms[k] for k in ('tagger', 'tracker')}, references=refs)
+    report.update(paired_vs_restart=restart['paired'], hashes=hashes, paired_vs_tagger=contrast['paired'],
+                  tracker_check=compare_tracker(arms['tagger'], arms['tracker'], identities),
                   triggered=len(identities), triggered_base_success=sum(int(base[k]['stats']['success']) for k in identities))
     write_record(root/'contact'/label/'details.json', details)
     print('CONTACT', label, n, report['triggered'], {m: v['successes'] for m, v in report['arms'].items()})

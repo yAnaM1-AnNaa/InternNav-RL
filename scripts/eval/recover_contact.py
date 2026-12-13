@@ -42,9 +42,12 @@ class ContactRecovery:
     """Also usable from the start without any action replay by leaving prefix unset."""
     needs_rgb = True
 
-    def __init__(self, navigation, *, outline=None, lengths=None, prefix=None):
+    def __init__(self, navigation, *, outline=None, lengths=None, prefix=None, tracker=None):
         if (outline is None) != (lengths is None):
             raise ValueError('Specify both the outline planner and the length model')
+        if tracker is not None and (outline is None or tracker.lengths != lengths or tracker.mode != 'history'):
+            raise ValueError('Use a history tracker trained with the same distance priors')
+        self.tracker = tracker
         self.policy = Hierarchy(navigation, 'direct')
         self.outline = outline
         self.lengths = lengths
@@ -54,6 +57,8 @@ class ContactRecovery:
         self.goal = instruction
         self.seed = seed
         self.policy.reset(instruction, seed)
+        if self.tracker is not None:
+            self.tracker.reset()
         self.start_image = None
         self.last_action = None
         self.rotation = 'turn_left'
@@ -73,7 +78,12 @@ class ContactRecovery:
             try:
                 steps = self.outline(self.goal, self.start_image)
                 info['outline'] = steps
-                detail['skipped'] = progress(steps, self.lengths, self.traveled)
+                if self.tracker is None:
+                    detail['skipped'] = progress(steps, self.lengths, self.traveled)
+                else:
+                    prediction = self.tracker.predict(steps)
+                    detail['skipped'] = prediction['index']
+                    detail['step_probabilities'] = prediction['probabilities']
                 text = ' '.join(steps[detail['skipped']:])
             except InvalidOutline:
                 info['outline_error'] = True
@@ -90,6 +100,8 @@ class ContactRecovery:
             self.start_image = obs.rgb.copy()
         info = {}
         if self.trigger is None:
+            if self.tracker is not None:
+                self.tracker.observe(obs.pose)
             if self.last_action == 'move_forward':
                 self.traveled += obs.distance
                 self.stalls = self.stalls + 1 if obs.collided else 0
@@ -131,14 +143,14 @@ def check_prefix(source, branch, cut):
             raise ValueError('Replayed action or movement mismatch')
 
 
-def fork(world, source, task, nav, parameters, name, *, planner=None, lengths=None, capture=None):
+def fork(world, source, task, nav, parameters, name, *, planner=None, lengths=None, capture=None, tracker=None):
     prefix = triggered_prefix(source['events'])
     if prefix is None:
         result = deepcopy(source)
         for event in result['events']:
             event.pop('rgb', None)
     else:
-        policy = ContactRecovery(nav, prefix=prefix, outline=planner, lengths=lengths)
+        policy = ContactRecovery(nav, prefix=prefix, outline=planner, lengths=lengths, tracker=tracker)
         result = run_episode(world, task, policy, seed=parameters['seed'], budget=parameters['budget'],
                              capture=capture)
         if policy.trigger != len(prefix):
@@ -164,12 +176,15 @@ def main():
     parser.add_argument('--model', required=True)
     parser.add_argument('--matched-outline', type=Path, help='Additional source-preserving LoRA control')
     parser.add_argument('--context-tagger', type=Path, help='Additional CPU word-boundary control')
+    parser.add_argument('--step-tracker', type=Path, help='Pair the tagger with a learned progress estimator')
     parser.add_argument('--device', default='cuda:0')
     parser.add_argument('--skip', type=int, default=0)
     parser.add_argument('--limit', type=int)
     parser.add_argument('--capture-stride', type=int, default=4)
     parser.add_argument('--resume', action='store_true')
     args = parser.parse_args()
+    if args.step_tracker and not args.context_tagger:
+        parser.error('A tracker requires --context-tagger')
     if args.capture_stride < 0 or args.skip < 0 or (args.limit is not None and args.skip >= args.limit):
         parser.error('Invalid range or image interval')
     reference = read_arm(args.direct, skip=args.skip, limit=args.limit)
@@ -208,6 +223,11 @@ def main():
         from internnav.model.utils.tagged_outline import ContextOutline
         planners['tagger'] = (ContextOutline(args.context_tagger),
                               dict(context_tagger=fingerprint(args.context_tagger), progress=progress_hash))
+    if args.step_tracker:
+        from internnav.model.utils.step_progress import StepTracker
+        tracker = StepTracker.load(args.step_tracker)
+        segmenter, params = planners['tagger']
+        planners['tracker'] = (segmenter, dict(params, step_tracker=fingerprint(args.step_tracker)))
     for scene in sorted(grouped):
         with World(args.sim_python, args.root, scene, device=args.device) as world:
             for task, source in grouped[scene]:
@@ -224,6 +244,8 @@ def main():
                         raise ValueError(f'Result already exists or configuration mismatch at {dest}')
                     capture = save_frame(dest.with_suffix(''), args.capture_stride) if args.capture_stride else None
                     opts = dict(planner=planner, lengths=lengths['distances']) if planner is not None else {}
+                    if arm == 'tracker':
+                        opts['tracker'] = tracker
                     row = fork(world, source, task, nav, params, arm, capture=capture, **opts)
                     write_record(dest, row)
                     print('EPISODE', task.uid, arm, row['stats']['status'], row['stats']['success'],
