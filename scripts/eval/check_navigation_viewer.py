@@ -78,6 +78,10 @@ def check_page(browser, source, tag, size, meta, folder):
     page.locator('#find').fill('zzzzzz_no_match')
     if not page.locator('#empty').is_visible() or page.locator('#download').is_enabled():
         raise ValueError('Incorrect empty state')
+    if meta['through'] == 3:
+        page.locator('#find').fill('TbHJrupSAjP/93')
+        if visible_count() != 1 or page.locator('#uid').inner_text().split()[0] != 'TbHJrupSAjP/93':
+            raise ValueError('A complete episode ID must win over longer numeric prefixes')
     page.locator('#find').fill(item)
     if visible_count() != 1:
         raise ValueError('Could not find exact episode')

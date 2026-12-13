@@ -97,7 +97,9 @@ function filter(target) {
   const which=$("filter").value, scene=$("scene").value;
   const sort=$("order").value;
   for(const el of $("quick").children) el.setAttribute("aria-pressed",String(el.dataset.which===which));
+  const exactId=text.includes("/") && records.some(r=>r[0].toLowerCase()===text);
   list=records.filter(r=>{
+    if(exactId && r[0].toLowerCase()!==text) return false;
     if(scene && r[0].split("/")[0]!==scene) return false;
     if(sameRoute && (r[0].split("/")[0]+"/"+r[1])!==sameRoute) return false;
     if(text && !(r[0]+" "+r[1]+" "+r[2].join("")).toLowerCase().includes(text)) return false;

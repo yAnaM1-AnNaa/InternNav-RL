@@ -84,6 +84,10 @@ def check_page(browser, source, tag, size, meta, out):
         require(count() == meta['n'][panel], 'Panel size')
         if panel == 'held':
             require(page.is_visible('#nav') != meta['standalone'] and total('context') == 1089, 'Navigation link')
+            page.fill('#find', 'tbhjrupsajp/93')
+            require(count() == 1 and page.locator('#uid').inner_text().startswith('TbHJrupSAjP/93 '),
+                    'A complete episode ID must win over longer numeric prefixes')
+            page.fill('#find', '')
             click('free')
             require(total('context') == 1117, 'Expanded')
             click('free')

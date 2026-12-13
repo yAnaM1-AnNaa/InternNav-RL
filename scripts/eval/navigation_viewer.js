@@ -93,7 +93,8 @@ function filter(target){
   stopPlay();
   const text=$("find").value.toLowerCase().trim(), area=$("scene").value, part=$("phrasing").value;
   const f=$("filter").value, sort=$("sort").value;
-  selected=rows.filter(r=>(!routeOnly||(r.route===routeOnly.route&&r.scene===routeOnly.scene))&&
+  const exactId=text.includes("/")&&rows.some(r=>r.uid.toLowerCase()===text);
+  selected=rows.filter(r=>(!exactId||r.uid.toLowerCase()===text)&&(!routeOnly||(r.route===routeOnly.route&&r.scene===routeOnly.scene))&&
     (!text||searchText(r).includes(text))&&(!area||r.scene===area)&&(!part||r.part===+part)&&matches(r,f));
   const value=r=>sort==="loss"?(r.outputs[1].ce??-1):sort==="gain"?r.pair[0].ne-r.pair[1].ne:
     sort==="long"?r.pair[0].path[0][3]:-rank(r);
