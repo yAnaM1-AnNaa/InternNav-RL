@@ -10,7 +10,7 @@ from internnav.model.utils.visual_history import VisualHistory
 from scripts.eval.probe_landmarks import probe, summarize
 
 
-@pytest.fixture(params=['landmark', 'coverage', 'coverage_start'])
+@pytest.fixture(params=['landmark', 'coverage', 'coverage_start', 'coverage_refine', 'coverage_age'])
 def memory(monkeypatch, request):
     monkeypatch.setenv('INTERNVL_VISUAL_HISTORY_MODE', request.param)
     return VisualHistory()

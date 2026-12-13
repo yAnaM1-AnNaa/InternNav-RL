@@ -44,14 +44,62 @@ def _distances(views):
     return np.minimum(1., 3 * rms) + np.where(valid[:, None] & valid[None], geometry, 0.)
 
 
+def age_weights(weights, score, ages):
+    """Mix full-history utility with utility of retrieving genuinely old observations."""
+    matrix = np.asarray(score, dtype=float)
+    mass = np.asarray(weights, dtype=float)
+    if (mass.shape != (len(ages),) or matrix.shape != (len(ages), len(ages))
+            or not len(ages) or not np.all((mass > 0) & np.isfinite(mass))
+            or not np.isfinite(matrix).all() or min(ages) < 0):
+        raise ValueError('Expected valid ages and a square, positive-mass facility problem')
+    all_share = 1.
+    rows, objectives = [], []
+    for age in (32, 64):
+        active = np.asarray(ages) >= age
+        if active.any():
+            rows.append(.25*mass[active]/mass[active].sum())
+            objectives.append(matrix[active]*active[None, :])
+            all_share -= .25
+    return np.concatenate([all_share*mass/mass.sum(), *rows]), np.vstack([matrix, *objectives])
+
+
+def improve_selection(weights, score, chosen, fixed):
+    """At most three best improvements. Keep the pinned prefix of the selection unchanged."""
+    selected = list(chosen)
+    if not 1 <= fixed <= len(selected) or len(set(selected)) != len(selected):
+        raise ValueError('Refinement needs distinct starting frames and at least one pinned view')
+    if fixed == len(selected):
+        return selected
+    for _ in range(3):
+        baseline = float(weights @ score[:, selected].max(axis=1))
+        best, swap = baseline, None
+        for i in range(fixed, len(selected)):
+            rest = selected[:i]+selected[i+1:]
+            held = score[:, rest].max(axis=1)
+            values = weights @ np.maximum(held[:, None], score)
+            values[selected] = -np.inf
+            index = int(np.argmax(values))
+            if values[index] > best+1.e-12:
+                best = float(values[index])
+                swap = i, index
+        if swap is None:
+            break
+        selected[swap[0]] = swap[1]
+    return selected
+
+
 class LandmarkMemory:
     """Retain a spatially and visually diverse subset, plus recent subtask boundaries."""
-    def __init__(self, capacity=24, *, coverage=False, keep_start=False):
+    def __init__(self, capacity=24, *, coverage=False, keep_start=False, refine=False, match_age=False):
         if capacity < 6:
             raise ValueError('Landmark capacity must be at least six')
         self.capacity = capacity
         self.coverage = coverage
         self.keep_start = keep_start
+        self.refine = refine
+        self.match_age = match_age
+        if (refine and not coverage) or (match_age and not refine):
+            raise ValueError('Age matching requires refined coverage')
         self.views = []
         self.mass = []
         self.boundaries = []
@@ -82,7 +130,7 @@ class LandmarkMemory:
         del self.mass[remove]
         del self.views[remove]
 
-    def _representatives(self, source, selected, budget):
+    def _representatives(self, source, selected, budget, current_index=None):
         """Greedy facility location over a bounded, weighted sample of past observations."""
         mass = {v.frame.frame_id: n for v, n in zip(self.views, self.mass)}
         weights = np.array([mass.get(v.frame.frame_id, 1) for v in source])
@@ -97,6 +145,10 @@ class LandmarkMemory:
         angle = np.arccos(np.clip(axis @ axis.T, -1., 1.))
         geometry = 1. / (1. + displacement**4 + (angle / (np.pi/4))**4)
         score = np.where(valid[:, None] & valid[None], 0.75*geometry + 0.25*appearance, appearance)
+        fixed = len(selected)
+        if self.match_age:
+            ages = [current_index-v.frame.history_index for v in source]
+            weights, score = age_weights(weights, score, ages)
         covered = score[:, selected].max(axis=1)
         while len(selected) < budget:
             gain = weights @ np.maximum(0., score - covered[:, None])
@@ -104,6 +156,8 @@ class LandmarkMemory:
             best = int(np.argmax(gain))
             selected.append(best)
             covered = np.maximum(covered, score[:, best])
+        if self.refine:
+            selected = improve_selection(weights, score, selected, fixed)
         return [source[i].frame for i in sorted(selected)]
 
     def select(self, current, anchor, count):
@@ -132,7 +186,8 @@ class LandmarkMemory:
             if index not in selected and len(selected) < budget:
                 selected.append(index)
         if self.coverage:
-            return self._representatives(source, selected, budget)
+            at = current.history_index if self.match_age else None
+            return self._representatives(source, selected, budget, at)
         if len(selected) < budget:
             d = _distances(source)
             times = np.asarray(keys, dtype=np.float64)
