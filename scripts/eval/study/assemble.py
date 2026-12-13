@@ -14,6 +14,7 @@ def make(root):
     paths.stopping(book)
     paths.same_route(book)
     generation.primary(book)
+    generation.partition(book)
     recorded.text(book)
     recorded.action(book)
     recorded.expert_memory(book)

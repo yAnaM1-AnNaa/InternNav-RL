@@ -74,3 +74,37 @@ def primary(book):
              f'在 444 条路线的三种说法上，新版新增 342 条正确、丢失 89 条。完整率提高 '
              f'{100*shift["delta"]:.2f} 个百分点，95% 区间为 {ci(shift["ci95"])}。', body,
              'R2R val_unseen　·　原始清单　·　顺序和所有词间边界须同时正确')
+
+
+
+def partition(book):
+    import csv
+    import io
+
+    items = list(csv.DictReader(io.StringIO(book.read('tables/outlines/metrics.csv').decode())))
+    data = {(r['model'], r['metric']): r for r in items}
+    rows = []
+    for k, title in [('delimiter_ce', '分界位置'), ('eos_ce', '结束符'), ('other_ce', '其余位置'), ('token_ce', '全部')]:
+        x, y = (data[m, k] for m in ('reference', 'seed42_e2'))
+        share = float(y['contribution_to_total_ce'] or y['delta'])
+        rows.append([title, f"{int(y['count']):,}", f"{float(x['value']):.5f}", f"{float(y['value']):.5f}",
+                     f"{float(y['delta']):+.5f} {ci([float(y[q]) for q in ['lower', 'upper']], 1, 5)}",
+                     f'{share:+.6f}'])
+    series = book.rows('partition')
+    if (len(series) != 11 or int(series[0]['tokens']) != 44380 or
+            not all(float(r['delimiter']) < 0 < float(r['other']) and float(r['pp']) > 0 for r in series)):
+        raise ValueError('Different token partition across scenes')
+    body = book.fig('partition', '不同场景的损失分解与整句命中变化',
+                    '蓝色是分界位置，橙色合并其余位置与结束符。菱形是两者之和。右图为整句正确率的百分点变化。'
+                    '括号中为全部生成指令数，最小场景只有 1 条路线的 3 种说法。')
+    body += table(['位置', 'token 数', '此前', '第 2 轮', '组内 CE 变化及 95% 区间', '贡献'],
+                  rows, high=(3,), cut=(3,), compact=True)
+    body += '''<p>各组 CE 按本组 token 数平均。最后一列把该组负对数似然的变化除以全部 44,380 个 token。
+分界位置贡献 −0.03489，其余两项合计 +0.01328，净变化为 −0.02161。</p>'''
+    body += callout('解读边界', '分界位置取非末段结束引号所在的 token，有时还包含标点。其余位置也可能在生成时被模型切开，'
+                    '因此这些位置的损失增加，不能直接解释为抄词变差。结束符区间跨零。')
+    book.add('partition', '子任务拆分　/　损失分解', '分界与其余 token',
+             '总损失下降，改善集中在分界位置',
+             '与此前 LoRA 比较，第 2 轮在 10 个场景都更容易预测参考切点，也在每个场景切对了更多整句。'
+             '扣掉分界和结束符后，其余 token 的平均损失在 10 个场景都上升。', body,
+             '预留路线　·　CE 单位为 nats　·　逐场景配对重抽 5,000 次　·　表格可在无模型的机器上复算')
