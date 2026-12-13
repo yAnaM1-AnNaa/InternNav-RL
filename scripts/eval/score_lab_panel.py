@@ -7,6 +7,7 @@ import math
 from pathlib import Path
 
 from scripts.eval.capture_route_starts import sample_hash
+from scripts.eval.history_audit import inspect_history
 from scripts.eval.paired_conditions import matched_estimates
 from scripts.eval.reference_paths import ReferencePaths
 from scripts.eval.route_panel import check_row, read_panel
@@ -19,9 +20,10 @@ from scripts.eval.summarize_interactive import metrics
 # The two runners were deliberately frozen at different commits. The shared weights, maps,
 # Torch and transformers must agree. The native identity does not record the GPU label.
 CUSTOM_SOURCE = '0a57ba7830134ae07c4c6888f39e0ba8734acdd3c666ac5918b010eb6e27dba3'
-NATIVE_SOURCE = 'f8f16e05d7654f59cbdcd0258bd759bc5ff17a546070a03f075bf4a39b499623'
+NATIVE_SOURCE = '7661fd7839ca673663e63c45edcd4ab2c461aaacdb6562d08e603815330165b6'
 NATIVE_CODE = {
-    'run_lab_panel.py': 'cf55357c53f5dd93d9fb52cce48e1819107164d268b95366d23f329d5534f8e8',
+    'run_lab_panel.py': '99683f5de36d0dc53e81e84adf5289bc2e94da1c4313a5e3f99da6475e54ea89',
+    'history_audit.py': 'd8a26381f20521a48c4efd51ad8cf0cb2e44559ea4048385eae7db9a0c147bf2',
     'habitat_lab_bridge.py': 'd898cdd6872cc81a83490a3d57d17684a2f87f6276698a6aa243207b789e8237',
 }
 FIELDS = CORE + ('decisions', 'by120', 'after120', 'beyond120', 'dit', 'blocked_moves', 'invalid_plan')
@@ -73,6 +75,7 @@ def load_panel(root, name, raw, reference, modes, through):
     items = {}
     for part, rank, task in selection:
         r = baseline[task.uid]
+        inspect_history(r, 5)
         items[task.uid] = dict(uid=task.uid, scene=task.scene, route=task.route, part=part,
                                start_m=r['distances'][0], scores={'bounded': values(r, reference)})
     for mode in modes:
@@ -88,6 +91,7 @@ def load_panel(root, name, raw, reference, modes, through):
             raw_data = files[task.uid].read_bytes()
             r = json.loads(raw_data)
             check_row(r, task, part, rank, mode, config)
+            inspect_history(r, MODES[mode]['history'])
             item = items[task.uid]
             if not math.isclose(r['distances'][0], item['start_m'], abs_tol=1e-5, rel_tol=0.):
                 raise ValueError('Incompatible geodesic distance at reset')
