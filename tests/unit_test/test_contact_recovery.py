@@ -140,3 +140,42 @@ def test_prefix_replays_exactly_and_cannot_read_a_future_action():
         wrong.reset('Walk.', 42)
         wrong.act(obs(0), None)
         wrong.act(obs(1), None)
+
+
+@pytest.mark.parametrize('arm', ['restart', 'resume', 'matched', 'tagger'])
+def test_audit_checks_each_branch_and_the_third_strike(arm):
+    from scripts.eval.interactive_policy import Hierarchy
+    from scripts.eval.score_contact_recovery import audit_branch
+
+    task = Episode('a', '1', (0., 0., 0.), 0., (0., 0., -8.), 'Walk. Stop by the door.', 3.)
+    cfg = dict(protocol=1, seed=42, budget=12, manifest='x', keep_near=False, dataset='r2r')
+    before = run_episode(Simulator(), task, Hierarchy(Nav(), 'direct'), seed=42, budget=12)
+    before.update(config=cfg, elapsed_s=.1, rank=1, arm='direct')
+    opts = {} if arm == 'restart' else dict(planner=lambda *args: ['Walk.', 'Stop by the door.'], lengths=LENGTHS)
+    after = fork(Simulator(), before, task, Nav(), dict(cfg, recovery=arm), arm, **opts)
+    results = audit_branch(before, after, arm, LENGTHS)
+    assert results['turns'] == 3 and results['direction'] == 'turn_right'
+    assert not results['changed'] and not results['invalid']
+    changed = copy.deepcopy(after)
+    changed['events'][results['index']]['info']['recovery']['skipped'] += 1
+    with pytest.raises(ValueError, match='progress mismatch'):
+        audit_branch(before, changed, arm, LENGTHS)
+    changed = copy.deepcopy(after)
+    changed['events'][-1]['action'] = 'done'
+    with pytest.raises(ValueError, match='collision budget'):
+        audit_branch(before, changed, arm, LENGTHS)
+
+
+def test_recovery_cannot_modify_an_untriggered_episode():
+    from scripts.eval.interactive_policy import Hierarchy
+    from scripts.eval.score_contact_recovery import audit_branch
+
+    task = Episode('a', '1', (0., 0., 0.), 0., (0., 0., -8.), 'Walk.', 3.)
+    cfg = dict(protocol=1, seed=42, budget=3, manifest='x', keep_near=False, dataset='r2r')
+    before = run_episode(Simulator(), task, Hierarchy(Nav(), 'direct'), seed=42, budget=3)
+    before.update(config=cfg, elapsed_s=.1, rank=1, arm='direct')
+    after = fork(Simulator(), before, task, Nav(), dict(cfg, recovery='restart'), 'restart')
+    assert audit_branch(before, after, 'restart', LENGTHS) is None
+    after['events'][0]['info'] = {'instruction': 'changed'}
+    with pytest.raises(ValueError, match='non-triggered'):
+        audit_branch(before, after, 'restart', LENGTHS)
