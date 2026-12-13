@@ -11,6 +11,8 @@ from pathlib import Path
 WORD = re.compile(r'[^\W_]+')
 JOINERS = {'and', 'then', 'again'}
 END = {'stop', 'wait', 'stand', 'halt', 'pause', 'remain', 'stay'}
+BEFORE_VERBS = {'go', 'walk', 'turn', 'enter', 'exit', 'take', 'pass', 'continue',
+                'move', 'make', 'head', 'cross', 'follow', 'leave', 'stop', 'wait'}
 
 
 def words(text):
@@ -75,8 +77,7 @@ def features(text):
         out.update(previous_pair=lower[j-1]+'|'+token, start_pair=token+'|'+out['word1'],
                    gap=gap, gap_word=gap+'|'+token, capital=tokens[j][0][0].isupper(),
                    punct=bool(re.search('[.!?]', fragment)), position=j/len(tokens),
-                   before_verb=token in ('go', 'walk', 'turn', 'enter', 'exit', 'take', 'pass', 'continue',
-                                         'move', 'make', 'head', 'cross', 'follow', 'leave', 'stop', 'wait'))
+                   before_verb=token in BEFORE_VERBS)
         yield out
 
 
