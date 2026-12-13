@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>文本切分与损失 · InternNav</title>
+<style>
+:root{--ink:#132f34;--hint:#49646c;--line:#d6dfdb;--wash:#f2f5f2;--sea:#006952;--sky:#006299;--orange:#a64312;--sans:"Microsoft YaHei UI","PingFang SC","Noto Sans CJK SC",sans-serif}
+*{box-sizing:border-box}body{margin:0;font:14px/1.6 var(--sans);color:var(--ink);background:var(--wash);font-variant-numeric:tabular-nums}
+[hidden]{display:none!important}main{margin:auto;max-width:1236px;padding:24px 28px 38px}
+h1,h2,p{margin:0}h1{font-size:clamp(24px,3.2vw,34px);letter-spacing:-.03em}h2{font-size:18px}
+.eyebrow{font:600 11px/1.6 "Consolas",monospace;letter-spacing:.14em;color:var(--sea)}
+header,.spread,.row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+header{margin-bottom:17px}small,.note{color:var(--hint);font-size:12px}.note{margin-top:7px}
+select,button,input{min-width:0;font:inherit;padding:7px 10px;border:1px solid #bccbc6;color:var(--ink);border-radius:7px;background:white}
+button,select{cursor:pointer}button{font-size:13px}button:hover{border-color:var(--sea);color:var(--sea);background:#ecf6f2}
+button:disabled{opacity:.48;cursor:default}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #ffb664;outline-offset:2px}
+input[type=checkbox]{accent-color:var(--sea);vertical-align:middle}
+header select{font-weight:600;border-color:var(--sea);padding:10px 30px 10px 13px;max-width:100%}
+.grid,.two{display:grid;gap:16px;align-items:start;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr)}
+.box{padding:17px 20px;border:1px solid var(--line);background:#fff;border-radius:12px;min-width:0}
+table{border-collapse:collapse;width:100%;white-space:nowrap;font-size:13px}td,th{text-align:right;border-bottom:1px solid #e7ece9;padding:6px 7px}
+th{color:var(--hint);font-weight:500;font-size:12px}th:first-child,td:first-child{text-align:left}
+tbody tr:last-child td{border-bottom:0}.scroll{overflow:auto;scrollbar-width:thin}
+#leader tr.b{background:#ecf7f1;color:var(--sea);font-weight:600}#leader tr.a{background:#eaf4fb;color:var(--sky);font-weight:600}
+.mini{display:inline-block;height:7px;width:64px;background:#e6ece9;border-radius:2px;vertical-align:middle;margin-right:9px}
+.mini span,.splitbar i{display:block;height:100%;background:#77938d}.a .mini span{background:var(--sky)}.b .mini span{background:var(--sea)}
+#pairing{display:flex;flex-direction:column;gap:13px;align-self:stretch}
+#pairing .two{grid-template-columns:1fr auto 1fr;gap:9px;align-items:end}
+label>span{display:block;font-size:12px;font-weight:600;color:var(--hint);padding-bottom:4px}
+label{min-width:0}label select,label input:not([type=checkbox]){width:100%}
+#left{color:var(--sky)}#right{color:var(--sea)}#swap{height:38px;padding:3px 11px;font-size:18px}
+.metrics{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.metrics>div{padding:11px 14px;border-radius:7px;background:var(--wash)}
+.metrics b{font-size:clamp(21px,2.3vw,28px);line-height:1.34;display:block;font-family:system-ui,sans-serif}
+.splitbar{height:11px;display:flex;overflow:hidden;border-radius:3px;gap:1px}.splitbar i:first-child{background:var(--sea)}.splitbar i:last-child{background:var(--orange)}
+.action{display:flex;flex-wrap:wrap;gap:6px}.action button{flex:1 0 auto;padding:7px 9px}.action button[aria-pressed=true]{color:white;background:var(--ink)}
+article{margin-top:16px}.tools{display:grid;gap:10px;grid-template-columns:1.3fr 1fr 1.1fr 1.6fr auto;align-items:end;margin:15px 0}
+.toolEnd{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+#uid{font:13px/1.65 Consolas,monospace;color:var(--hint);word-break:break-all}.title{margin-top:14px}
+.clauses{display:grid;grid-template-columns:150px minmax(0,1fr) 135px;align-items:start;gap:12px;border-top:1px solid var(--line);padding:13px 0}
+.clauses strong{font-size:13px}.clauses small{display:block}.clauses>div:last-child{text-align:right}
+.parts{font:16px/1.9 Georgia,serif;overflow-wrap:anywhere}.part{display:inline;padding:3px 0}
+.parts em{font:600 11px/1.35 system-ui,sans-serif;padding:2px 5px;background:#edf2ef;border-radius:4px;margin:0 5px 0 8px;vertical-align:1px}
+.parts em:first-child{margin-left:0}.parts em.add{background:#fbe9d7;color:#8f3107}
+.parts .miss{background:#fbe9d7;color:#8f3107;font-weight:700;padding:0 1px;cursor:help}
+.a strong{color:var(--sky)}.b strong{color:var(--sea)}.ok{color:var(--sea)}.bad{color:var(--orange)}
+#gapBox{border-top:1px solid var(--line);padding:14px 0 4px}.gaphead{margin-bottom:9px}#gaps .hot{background:#fff6eb}
+#gapBox td:first-child{max-width:360px;overflow:hidden;text-overflow:ellipsis}
+#empty{padding:24px;text-align:center;background:var(--wash)}#scriptError{padding:10px;color:#913800}
+a{color:var(--sky);text-underline-offset:3px}footer{margin-top:18px;color:var(--hint)}
+@media(max-width:950px){.grid{grid-template-columns:1fr}.tools{grid-template-columns:repeat(2,minmax(0,1fr))}.tools button{justify-self:start}
+.clauses{grid-template-columns:115px minmax(0,1fr) 96px}.mini{width:60px}}
+@media(max-width:600px){main{padding:14px 10px}.box{padding:12px 10px}.metrics>div{padding:9px 10px}.mini{display:none}
+.shell,.spread{gap:6px}h2{font-size:16px}td,th{padding:6px 4px;font-size:11px}
+#pairing .two{gap:4px}select,button,input{font-size:12px;padding:7px 5px}#swap{padding:2px 7px}
+.clauses{grid-template-columns:1fr 1fr;gap:6px}.parts{grid-row:2;grid-column:1/3;font-size:16px}.tools{gap:7px}
+#leader td:first-child{white-space:normal}#gapBox td:first-child{max-width:190px}.grid{gap:10px}article{margin-top:10px}.action button{padding:7px}}
+</style>
+</head>
+<body><main>
+<header><div><div class="eyebrow">INTERNNAV &nbsp; / &nbsp; FGR2R &nbsp; · &nbsp; 04</div><h1>哪些切分真的变好了？</h1>
+<p id="scope" class="note"></p></div>
+<select id="panel" aria-label="评测集合"><option value="test">公开测试文本</option><option value="held">预留导航指令</option><option value="val_seen">已见场景验证</option></select></header>
+<noscript>请在允许本地 JavaScript 的浏览器中打开。</noscript><div id="scriptError" role="alert" hidden></div>
+<div class="grid">
+<section class="box"><div class="spread"><h2>整句与词间隙</h2><label><input type="checkbox" id="free"> 放宽六段上限</label></div>
+<div class="scroll"><table><thead><tr><th>模型</th><th>整句正确率</th><th>答对</th><th>间隙 BCE ↓</th></tr></thead><tbody id="leader"></tbody></table></div>
+<p id="rule" class="note"></p></section>
+<section class="box" id="pairing"><div class="spread"><h2>同一句话，换个模型</h2><label><input type="checkbox" id="distinct"> 排除重复</label></div>
+<div class="two"><label><span>A · 对照</span><select id="left"></select></label>
+<button id="swap" title="互换对照和新模型" aria-label="互换对照和新模型">⇄</button><label><span>B · 比较</span><select id="right"></select></label></div>
+<div class="metrics"><div><small>正确率变化 · 百分点</small><b id="diff"></b><small id="net"></small></div>
+<div><small>间隙 BCE 变化 · nats</small><b id="loss"></b><small>负值表示损失下降</small></div></div>
+<div><div class="splitbar" aria-hidden="true"><i id="gainbar"></i><i id="losebar"></i></div>
+<p id="explain" class="note" aria-live="polite"></p></div>
+<div class="action" id="quick"><button data-which="gained"></button><button data-which="lost"></button><button data-which="discordant"></button></div>
+</section></div>
+<article class="box" id="details"><div class="spread"><h2>逐句核对</h2><div class="toolEnd">
+<span id="count" aria-live="polite"></span><button id="prev">上一条</button><button id="next">下一条</button><button id="save">导出本条</button></div></div>
+<div class="tools"><label><span>筛选案例</span><select id="filter"><option value="all">全部指令</option><option value="gained">只看改对</option><option value="lost">只看改错</option>
+<option value="discordant">损失下降却改错</option><option value="shared">两者都错</option><option value="cap">参考超过六段</option><option value="format">B 无法执行</option></select></label>
+<label><span>场景</span><select id="scene"></select></label>
+<label><span>排列</span><select id="order"><option value="error">B 损失从高到低</option><option value="improve">损失降幅最大</option><option value="worse">损失增幅最大</option><option value="id">按原始编号</option></select></label>
+<label><span>编号或英文词组</span><input id="find" type="search" placeholder="例如 turn left" autocomplete="off"></label><button id="clear">清除筛选</button></div>
+<p id="empty" hidden>当前条件下没有指令。可清除筛选或切换模型。</p>
+<div id="detail"><div class="spread title"><div id="uid"></div><div class="toolEnd"><button id="route">同一路线</button><a href="navigation.html" hidden id="nav">查看导航回放 ↗</a></div></div>
+<p class="note">编号标出每段的起点。橙色编号是多切的一段，橙色竖线是漏掉的切点。</p>
+<div id="clauses"></div>
+<div id="gapBox"><div class="spread gaphead"><h2>切点概率</h2><label><input type="checkbox" id="every"> 显示全部词间隙</label></div>
+<div class="scroll"><table><thead><tr><th>切点后的词</th><th>参考</th><th>A 概率</th><th>A 决策</th><th>B 概率</th><th>B 决策</th></tr></thead><tbody id="gaps"></tbody></table></div>
+<p class="note" id="legend"></p></div></div>
+</article>
+<footer class="note">参考是 FGR2R 的算法标注。整句正确要求所有参考切点完全一致。每条指令等权，BCE 按实际间隙总数加权，单位为自然对数。概率显示保留四位，决策与损失读取原始结果。场景和案例筛选只影响下方逐句核对。排除重复时，移除与训练或开发重叠的路线及归一化文本。仅供离线研究。</footer>
+</main>
+<script type="application/json" id="dataset">__DATA__</script>
+<script>__PROGRAM__</script>
+</body></html>
