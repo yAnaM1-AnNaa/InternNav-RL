@@ -175,7 +175,7 @@ python -m scripts.train.mix_clause_lora --model "$MODEL" --train "$R4/train" \
   --reference "$R3/source_outline.pt" --output "$R4/mix"
 gray_epoch=$(python -c 'import sys,json;print(json.load(open(sys.argv[1]))["selected"])' "$R4/train/gray42/metrics.json")
 mixed=$(python -c 'import sys,json;print(json.load(open(sys.argv[1]))["selected"])' "$R4/mix/summary.json")
-tags=(seed42_e2 seed42_e3 seed42_e1 seed42_e4 seed314_e2 "gray42_e$gray_epoch")
+tags=(seed42_e2 seed42_e3 seed42_e1 seed42_e4 seed314_e2 seed314_e3 seed314_e1 seed314_e4 "gray42_e$gray_epoch")
 adapters=()
 for tag in "${tags[@]}"; do
   p="$R4/train/${tag%_e*}/epoch${tag##*_e}.pt"
