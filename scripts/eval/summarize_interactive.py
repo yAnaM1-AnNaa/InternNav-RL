@@ -26,7 +26,11 @@ def check(record):
     if status not in TERMINAL or not events or not 1 <= len(events) <= config['budget']:
         raise ValueError(f'Invalid status or action count at {task.uid}')
     if status == 'timeout':
-        if len(events) != config['budget']:
+        native = record.get('native', {})
+        # Native camera tilts consume Habitat-Lab steps separately from navigation decisions.
+        exhausted = (config.get('protocol') == 2 and native.get('over') is True and
+                     native.get('stopped') is False and native['steps']+native['camera'] == 5000)
+        if len(events) != config['budget'] and not exhausted:
             raise ValueError('Premature timeout')
         steps = events
     else:

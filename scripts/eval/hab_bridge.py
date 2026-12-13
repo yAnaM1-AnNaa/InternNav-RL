@@ -15,22 +15,14 @@ import traceback
 import numpy as np
 
 
-class HabitatBridge:
-    """Run Habitat-Sim under another Python interpreter using private pipes."""
+class _WorkerPipe:
+    """A private child process with an initialization handshake and explicit lifetime."""
 
-    def __init__(self, python, navmesh, scene=None, *, width=640, height=480,
-                 hfov=90, sensor_height=1.25, seed=0, gpu_device_id=0):
-        command = [os.fspath(python), "-u", str(Path(__file__).resolve()), "--worker"]
-        self._process = subprocess.Popen(
-            command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-        )
+    def __init__(self, command, init_args, *, env=None):
+        self._process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)
         self._lock = Lock()
         try:
-            self._call(
-                "init", str(Path(navmesh).resolve()),
-                None if scene is None else str(Path(scene).resolve()),
-                width, height, hfov, sensor_height, seed, gpu_device_id,
-            )
+            self._call("init", *init_args)
         except BaseException:
             self.close()
             raise
@@ -51,6 +43,37 @@ class HabitatBridge:
         if not ok:
             raise RuntimeError(f"Habitat worker failed during {operation}\n{payload}")
         return payload
+
+    def close(self):
+        with self._lock:
+            process = self._process
+            if not process.stdin.closed:
+                process.stdin.close()
+            try:
+                process.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+            process.stdout.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        self.close()
+
+
+class HabitatBridge(_WorkerPipe):
+    """Run Habitat-Sim under another Python interpreter using private pipes."""
+
+    def __init__(self, python, navmesh, scene=None, *, width=640, height=480,
+                 hfov=90, sensor_height=1.25, seed=0, gpu_device_id=0):
+        command = [os.fspath(python), "-u", str(Path(__file__).resolve()), "--worker"]
+        super().__init__(command, (
+            str(Path(navmesh).resolve()),
+            None if scene is None else str(Path(scene).resolve()),
+            width, height, hfov, sensor_height, seed, gpu_device_id,
+        ))
 
     def reset(self, position, yaw=0, pitch=0):
         return self._call("reset", _point(position), float(yaw), float(pitch))
@@ -88,24 +111,6 @@ class HabitatBridge:
     def is_navigable(self, position):
         return self._call("is_navigable", _point(position))
 
-    def close(self):
-        with self._lock:
-            process = self._process
-            if not process.stdin.closed:
-                process.stdin.close()
-            try:
-                process.wait(timeout=3)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait()
-            process.stdout.close()
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, exc_type, exc, tb):
-        self.close()
-
 
 def _point(position):
     values = tuple(float(value) for value in position)
@@ -122,6 +127,10 @@ class _Controller:
         self.sim = sim
         self.sensor_height = sensor_height
         self.position = None
+
+    def close(self):
+        if self.sim is not None:
+            self.sim.close()
 
     def _require_reset(self):
         if self.position is None:
@@ -323,7 +332,7 @@ def _make_controller(navmesh, scene, width, height, hfov, sensor_height, seed,
     return _Controller(pathfinder, sim, sensor_height)
 
 
-def _serve():
+def _serve(factory=_make_controller):
     # Keep the transport on its own descriptor before native libraries load.
     # Redirect file descriptor 1 too, so C++ logging cannot corrupt frames.
     with os.fdopen(os.dup(sys.stdout.fileno()), "wb") as replies:
@@ -337,7 +346,7 @@ def _serve():
                     break
                 try:
                     if operation == "init":
-                        controller = _make_controller(*args)
+                        controller = factory(*args)
                         value = None
                     else:
                         value = getattr(controller, operation)(*args)
@@ -347,8 +356,8 @@ def _serve():
                 pickle.dump(response, replies, protocol=4)
                 replies.flush()
         finally:
-            if controller is not None and controller.sim is not None:
-                controller.sim.close()
+            if controller is not None:
+                controller.close()
 
 
 if __name__ == "__main__" and sys.argv[1:] == ["--worker"]:
