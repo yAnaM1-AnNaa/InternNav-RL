@@ -232,6 +232,19 @@
       "scenes": 19,
       "episodes": 95,
       "uid_sha256": "c649a71027df5d32c51a7580a5203a10c47f041b58d1b1c238e7f8c1934c8d22"
+    },
+    "ce_distant": {
+      "reference": "direct",
+      "arms": {
+        "direct": "ce_distant/direct",
+        "coverage_start": "ce_distant_mem/direct"
+      },
+      "scenes": 9,
+      "episodes": 43,
+      "limit": null,
+      "split": "val_unseen",
+      "uid_sha256": "11e4dfed4a549966d200ae36d172b4484041f5b5d8bb9c67463d50c66833b902",
+      "long": false
     }
   },
   "motion_ablations": {
