@@ -16,6 +16,7 @@ from scripts.eval.score_route_panel import MODES, load, load_run, panel_file
 
 
 MODEL_SHA = 'bd7d6d67d7ad1bdaa84252d6075621978599da2d3a0f77b209d5e854ab6da8d7'
+BALANCED_SHA = '05eacea3299e723cbd3350f6b2dbb2115a62452cbf7033ac51a323972945db66'
 GROUPS = ('shape', 'history', 'motion')
 OPTIONS = ('raw', 'filtered')
 
@@ -39,7 +40,7 @@ def check_control(path, trial, acts):
 def measure(row, config, *, models=None):
     controls = dict(filtered=CommandPreservingFilter(config))
     if models is not None:
-        controls.update({name: LateralCorrector(models[name]) for name in GROUPS})
+        controls.update({name: LateralCorrector(model) for name, model in models.items()})
 
     def reset():
         for controller in controls.values():
@@ -159,7 +160,15 @@ def frozen_weights(root):
     return values
 
 
-def evaluate(root, archive, panel, through, *, lateral=False):
+def calibrated_weights(root):
+    path = root/'motion/balanced/balanced.json'
+    model = load(path)
+    if fingerprint(path) != BALANCED_SHA or model.get('motion_share') != .375:
+        raise ValueError('Changed calibration')
+    return model
+
+
+def evaluate(root, archive, panel, through, *, lateral=False, balanced=False):
     choice = root/'motion/filter/dev.json'
     dev = load(choice)
     selection = select(dev['summary'], dev['counts'])
@@ -168,9 +177,11 @@ def evaluate(root, archive, panel, through, *, lateral=False):
     config = FilterConfig(**selection['config'])
     arms, _, hashes = load_run(root/'nav'/panel, panel_file(root/'protocol/panels', panel),
                                archive/'raw/val_unseen.json.gz', through=through)
-    extra = frozen_weights(root) if lateral else None
-    names = OPTIONS+GROUPS if lateral else OPTIONS
-    folder = 'lateral' if lateral else 'motion'
+    extra = frozen_weights(root) if lateral or balanced else None
+    if balanced:
+        extra['balanced'] = calibrated_weights(root)
+    names = OPTIONS+tuple(extra or ())
+    folder = 'balanced' if balanced else ('lateral' if lateral else 'motion')
     directory = root/'scores'/f'{folder}_{panel}_{through}'
     summaries = {}
     for mode in MODES:
@@ -181,8 +192,10 @@ def evaluate(root, archive, panel, through, *, lateral=False):
         print(panel, mode, len(rows), summaries[mode]['counts'])
     out = dict(panel=panel, through=through, selection=selection, dev_sha256=fingerprint(choice),
                sha256=hashes, arms=summaries)
-    if lateral:
+    if extra:
         out['weights_sha256'] = MODEL_SHA
+    if balanced:
+        out['balanced_sha256'] = BALANCED_SHA
     write_record(directory/'summary.json', out)
 
 
@@ -193,5 +206,6 @@ if __name__ == '__main__':
     parser.add_argument('--panel', choices=['pilot', 'held', 'extension'], required=True)
     parser.add_argument('--through', choices=(1, 2, 3), type=int, default=3)
     parser.add_argument('--lateral', action='store_true', help='Replay all frozen lateral models too')
+    parser.add_argument('--balanced', action='store_true', help='Include calibrated weights in a separate table')
     args = parser.parse_args()
-    evaluate(args.root, args.archive, args.panel, args.through, lateral=args.lateral)
+    evaluate(args.root, args.archive, args.panel, args.through, lateral=args.lateral, balanced=args.balanced)
